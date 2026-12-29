@@ -29,12 +29,12 @@
 
 需要查现场日志或历史视觉版本时到上述目录取用；Git 历史中仍保留这些文件被移出前的提交。
 
-## 当前部署基线（2026-12-24）
+## 当前部署基线（2026-12-29）
 
 | 文件 | SHA256 前 16 位 | 说明 |
 |---|---|---|
-| `ActionSingle.py` | `499ef22d8dfafc73` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；**取纱看纱动作轨迹恢复原版** |
-| `ActionSingle_fan.py` | `317941c3fa6c818a` | 同上，含 `SingleAction2 = SingleAction` |
+| `ActionSingle.py` | `bb229edc9db0a40c` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）** |
+| `ActionSingle_fan.py` | `7988ff895dcaacec` | 同上（含 2026-12-29 新标定，已同步到实际加载的 fan 文件），含 `SingleAction2 = SingleAction` |
 | `ScaraDriver.py` | `45a00866454aa059` | 报警10017/20018识别；J5<0 腕部翻转拦截；轮询日志限流；WayPoint2 20018 等到位瞬态重试 |
 | `serialdemo.py` | `d7971cfaefe47ead` | 夹爪使能 WriteHoldingRegistersk1/k2 改为清缓冲+单发+精确读8字节校验（修复回原点前约10秒刷 `recv data error` 卡顿） |
 | `upperConnectROS.py` | `52ddc7064bb935df` | 新增 report_fault：失败时 ret_code=故障码、arm_status=2、act_status=2(未完成)、锁定 Error、发布 /robot_alarm |
