@@ -3168,10 +3168,30 @@ index a246952..a528350 100644
      #前往位置（WayPoint2，V6 4.10.6：含 6 个辅助点位 + strCmdID）
      def WayPointEx4(self,link):
 diff --git a/robot.py b/robot.py
-index 9ed1a4c..72b52b1 100644
+index 9ed1a4c..f83a46c 100644
 --- a/robot.py
 +++ b/robot.py
-@@ -72,6 +72,50 @@ class Business(threading.Thread):
+@@ -25,8 +25,7 @@ import traceback
+ import threading
+ from SetLink import *
+ from ScaraDriver import *
+-from ActionSingle import *
+-from ActionSingle_fan import *
++from ActionSingle import *          # 唯一动作程序：ActionSingle.py（2026-12-29 起只使用本文件）
+ from remoteControlRobot import JoySubscriber
+ #from upperConnectRCS import UpperConnectRCS
+ from upperConnectROS import UpperConnectROS
+@@ -46,8 +45,7 @@ class Business(threading.Thread):
+         self.ucv.start()
+         self.singleAction = SingleAction(self.scara, self.ucv)
+         self.singleAction.start()
+-        self.singleAction_fan = SingleAction2(self.scara, self.ucv)
+-        self.singleAction_fan.start()
++        # 2026-12-29 起只使用 ActionSingle.py 的 SingleAction，不再创建第二个动作实例
+ 
+         # === 关键修改：使用新的 UpperConnectRCS ===
+         self.task_queue = queue.Queue()
+@@ -72,6 +70,50 @@ class Business(threading.Thread):
              #time.sleep(10)
              time.sleep(0.01)
  
@@ -3222,7 +3242,7 @@ index 9ed1a4c..72b52b1 100644
      """ 
      业务线程
      """
-@@ -100,25 +144,51 @@ class Business(threading.Thread):
+@@ -100,25 +142,51 @@ class Business(threading.Thread):
          current_vector = self.singleAction.robotInit()
          print("业务启动3")
          print("========== 程序启动, 当前版本: 12.22A ==========")
@@ -3277,7 +3297,7 @@ index 9ed1a4c..72b52b1 100644
  
              try:
                  # 从新 RCS 服务器获取任务
-@@ -127,208 +197,261 @@ class Business(threading.Thread):
+@@ -127,208 +195,261 @@ class Business(threading.Thread):
                  time.sleep(0.01)
                  continue
  

@@ -4,15 +4,15 @@
 
 ## 目录说明
 
-- `extracted/`：当前程序源码与标定/参数文件（`ActionSingle.py`、`ActionSingle_fan.py`、`ScaraDriver.py`、`upperConnectVisual.py`、`robot.py`、`serialdemo.py`、`SetLink.py`、`calculation.py`、`Tmodule.py`、`params.yaml` 等）。`*.orig` 为修改前原始备份（`git apply` 补丁基线）。
+- `extracted/`：当前程序源码与标定/参数文件（`ActionSingle.py`（现场唯一动作程序）、`ScaraDriver.py`、`upperConnectVisual.py`、`robot.py`、`serialdemo.py`、`SetLink.py`、`calculation.py`、`Tmodule.py`、`params.yaml` 等）。`*.orig` 为修改前原始备份（`git apply` 补丁基线）。`ActionSingle_fan.py` 自 2026-12-29 起仅作历史对照保留，不再被 `robot.py` 导入、不参与运行与部署。
   - `extracted/history/`：原包里的历史版本/对照副本（`ActionSingle (14g).py`、`ActionSingle12.10.py`、`robot2.py` 等 15 个），仅供回溯，不参与当前运行。
 - `deploy/`：已同步、可直接拷到机器人现场覆盖的部署文件（目录内现在只保留 6 个 `.py`）。
-  - `ActionSingle.py`、`ActionSingle_fan.py`（两份需同时覆盖并重启；`robot.py` 实际加载 `ActionSingle_fan` 中的类）
+  - `ActionSingle.py`（现场唯一动作程序；`robot.py` 只导入并实例化它的 `SingleAction`，2026-12-29 起不再使用 `ActionSingle_fan.py`）
   - `upperConnectVisual.py`（视觉通信超时撞车修复版）
   - `ScaraDriver.py`（含逆解/控制器报警保护）
-  - `upperConnectROS.py`、`robot.py`（故障状态上报 RCS、锁定 Error 禁止小车前进）
+  - `upperConnectROS.py`、`robot.py`（故障状态上报 RCS、锁定 Error 禁止小车前进；robot.py 仅加载 ActionSingle.py）
 - `vision/`：挂纱视觉节点程序源码（解压自现场 `src.zip`，含 `VisulGS.py`、`UpperHook*.py`、`HookGeometry.py`、`HookFailureCapture.py` 等当前源码；历史版本 zip、`.vscode` 已移出仓库，`logs/` 日志与 `__pycache__` 未入库。注意 `vision/upperConnectVisual.py` 为压缩包内附带副本，机器人通信模块请用 `deploy/upperConnectVisual.py`）。
-- `挂纱动作说明.md`：挂纱动作原理与历次现场问题调整记录（第 0~29 节），调动作前先看对应章节。
+- `挂纱动作说明.md`：挂纱动作原理与历次现场问题调整记录（第 0~59 节），调动作前先看对应章节。
 - `test_ik_fault.py`：离线桩测试脚本（不连真机，验证逆解保护、过渡点倾转、插入深度、退钩下探、钩号偏移等）。
 - `*.patch`：相对原始版本（`*.orig`）的累积/阶段补丁，`git apply` 可用。`挂纱动作说明.patch` 与 `逆解保护与上挂钩过渡点.patch` 为同一份最新累积补丁（前者偏记录名、后者偏功能名，可按需 `git apply`）；`挂钩插入深度.patch` 为历史阶段补丁。
 
@@ -33,13 +33,14 @@
 
 | 文件 | SHA256 前 16 位 | 说明 |
 |---|---|---|
-| `ActionSingle.py` | `61c63951dfdd4b7f` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）**；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）** |
-| `ActionSingle_fan.py` | `82c376c899221094` | 同上（含 2026-12-29 新标定，已同步到实际加载的 fan 文件），含 `SingleAction2 = SingleAction`；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）** |
+| `ActionSingle.py` | `61c63951dfdd4b7f` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）**；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）**；**现场实际加载（2026-12-29 起 robot.py 只导入并实例化本文件）** |
 | `ScaraDriver.py` | `45a00866454aa059` | 报警10017/20018识别；J5<0 腕部翻转拦截；轮询日志限流；WayPoint2 20018 等到位瞬态重试 |
 | `serialdemo.py` | `2b404b17bf038360` | 夹爪串口通信保护：连续3次事务失败自动 close+按VID/PID重开 FT232R 串口（清 EPIPE stall），达上限锁存 comm_fault(code=20032) 由 ActionSingle 上报 MotionFault；serialdemo 进程内单例（两个 SingleAction 共用同一句柄）；夹爪使能 k1/k2 清缓冲+单发+精确读8字节校验 |
 | `upperConnectROS.py` | `52ddc7064bb935df` | 新增 report_fault：失败时 ret_code=故障码、arm_status=2、act_status=2(未完成)、锁定 Error、发布 /robot_alarm |
-| `robot.py` | `321440a8c483dba2` | platform_Yarn/Yarn_platform 返回 False 时 _abort_on_fault 上报故障并终止业务线程，不再上报完成/不清故障 |
+| `robot.py` | `5d94ef097fa527ff` | 2026-12-29 起只 `from ActionSingle import *` 并只实例化一个 `SingleAction`，不再导入/实例化 `ActionSingle_fan.py`/`SingleAction2`；platform_Yarn/Yarn_platform 返回 False 时 _abort_on_fault 上报故障并终止业务线程，不再上报完成/不清故障 |
 | `upperConnectVisual.py` | `ae8e08a1d85966d7` | 视觉通信接收超时 10s→12.5s、去掉超时后额外 1s sleep；握手失败日志限流 |
+
+> 2026-12-29 起现场只运行 `ActionSingle.py`；`extracted/ActionSingle_fan.py` 仅历史对照保留（不再导入、不部署），`deploy/` 现为 6 个 `.py`。
 
 ## 离线测试
 

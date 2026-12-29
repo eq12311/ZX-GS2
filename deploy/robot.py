@@ -25,8 +25,7 @@ import traceback
 import threading
 from SetLink import *
 from ScaraDriver import *
-from ActionSingle import *
-from ActionSingle_fan import *
+from ActionSingle import *          # 唯一动作程序：ActionSingle.py（2026-12-29 起只使用本文件）
 from remoteControlRobot import JoySubscriber
 #from upperConnectRCS import UpperConnectRCS
 from upperConnectROS import UpperConnectROS
@@ -46,8 +45,7 @@ class Business(threading.Thread):
         self.ucv.start()
         self.singleAction = SingleAction(self.scara, self.ucv)
         self.singleAction.start()
-        self.singleAction_fan = SingleAction2(self.scara, self.ucv)
-        self.singleAction_fan.start()
+        # 2026-12-29 起只使用 ActionSingle.py 的 SingleAction，不再创建第二个动作实例
 
         # === 关键修改：使用新的 UpperConnectRCS ===
         self.task_queue = queue.Queue()

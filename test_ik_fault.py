@@ -1698,6 +1698,40 @@ for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSing
         except Exception:
             pass
 
+print('\n=========== X8: 现场改用 ActionSingle.py（robot.py 不再导入/实例化 ActionSingle_fan.py） ===========')
+import ast as _ast
+_rb_path = os.path.join(os.path.dirname(os.path.abspath(ActionSingle.__file__)), 'robot.py')
+_rb_src = open(_rb_path, encoding='utf-8').read().replace('\r\n', '\n')
+try:
+    _ast.parse(_rb_src)
+    _rb_ok = True
+except SyntaxError:
+    _rb_ok = False
+check('robot.py 语法正确（ast.parse 通过）', _rb_ok)
+check('robot.py 只 from ActionSingle import *，全文不再出现 ActionSingle_fan / SingleAction2 / singleAction_fan',
+      'from ActionSingle import *' in _rb_src and 'ActionSingle_fan' not in _rb_src
+      and 'SingleAction2' not in _rb_src and 'singleAction_fan' not in _rb_src)
+check('robot.py 只实例化一个动作线程: self.singleAction = SingleAction(self.scara, self.ucv) 并 start 一次',
+      _rb_src.count('self.singleAction = SingleAction(self.scara, self.ucv)') == 1
+      and _rb_src.count('self.singleAction.start()') == 1
+      and _rb_src.count('SingleAction(') == 1)
+check('ActionSingle.py 提供 SingleAction 类（现场加载类来源）',
+      hasattr(ActionSingle, 'SingleAction') and ActionSingle.SingleAction.__module__ == 'ActionSingle')
+_dep_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ActionSingle.__file__))), 'deploy')
+if os.path.isdir(_dep_dir):
+    _dep_robot = open(os.path.join(_dep_dir, 'robot.py'), 'rb').read()
+    _ext_robot = open(_rb_path, 'rb').read()
+    check('deploy/robot.py 与 extracted/robot.py 逐字节一致', _dep_robot == _ext_robot)
+    check('deploy/ 不再包含 ActionSingle_fan.py，仍包含 ActionSingle.py',
+          not os.path.exists(os.path.join(_dep_dir, 'ActionSingle_fan.py'))
+          and os.path.exists(os.path.join(_dep_dir, 'ActionSingle.py')))
+    _dep_py = sorted(f for f in os.listdir(_dep_dir) if f.endswith('.py'))
+    check('deploy/ 当前部署集为 6 个 .py（ActionSingle/robot/ScaraDriver/serialdemo/upperConnectROS/upperConnectVisual）',
+          _dep_py == ['ActionSingle.py', 'ScaraDriver.py', 'robot.py', 'serialdemo.py', 'upperConnectROS.py', 'upperConnectVisual.py'],
+          _dep_py)
+else:
+    check('deploy/ 目录存在', False, _dep_dir)
+
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
 print('共 %d 项, 通过 %d, 失败 %d' % (len(results), len(results) - len(fails), len(fails)))
