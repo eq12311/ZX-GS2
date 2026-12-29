@@ -1924,17 +1924,17 @@ class SingleAction(threading.Thread):
 
                             if project['task']['endAddress'][0]['buffList'][0] not in [26, 27, 28, 29,30,31]:
                                 if project['task']['endAddress'][0]['buffList'][0] in [24, 42, 6, 60]:
-                                    self.clamp_T2 = np.array([342.37762647, 0.5084193 , 115.37275631]) #夹爪偏移
+                                    self.clamp_T2 = np.array([342.37762647, 10.5084193 , 115.37275631]) #夹爪偏移
                                     t2_long = self.clamp_T2.copy()   # 过渡点(长端)夹爪偏移, 供倾转保护保持夹持点不变
                                     gua_long = self.cal.GetThePinchPoint(hook_long,grab_euler,self.clamp_T2)
-                                    self.clamp_T2 = np.array([282.37762647, 0.5084193 , 115.37275631]) #夹爪偏移
+                                    self.clamp_T2 = np.array([282.37762647, 10.5084193 , 115.37275631]) #夹爪偏移
                                     gua_short = self.cal.GetThePinchPoint(hook_short,grab_euler,self.clamp_T2)
                                 else:
-                                    self.clamp_T2 = np.array([342.37762647, 0.5084193 , 115.37275631]) #夹爪偏移（x,y,z(上减下加)）
+                                    self.clamp_T2 = np.array([342.37762647, 10.5084193 , 115.37275631]) #夹爪偏移（x,y,z(上减下加)）
                                     # self.clamp_T2 = np.array([342.37762647, -0.5084193 , 115.37275631]) #夹爪偏移（x,y,z(上减下加)）gui
                                     t2_long = self.clamp_T2.copy()
                                     gua_long = self.cal.GetThePinchPoint(hook_long,grab_euler,self.clamp_T2)
-                                    self.clamp_T2 = np.array([312.37762647, 0.5084193 , 115.37275631]) #夹爪偏移
+                                    self.clamp_T2 = np.array([312.37762647, 10.5084193 , 115.37275631]) #夹爪偏移
                                     # self.clamp_T2 = np.array([302.37762647, -1.5084193 , 115.37275631]) #夹爪偏移 gui
                                     gua_short = self.cal.GetThePinchPoint(hook_short,grab_euler,self.clamp_T2)
                             else:
@@ -1942,15 +1942,15 @@ class SingleAction(threading.Thread):
                                 #   上挂钩(level)：长端 clamp_T2_long 改为与其它上挂钩相同的 342.37762647（原352.377）；短端保持342.377不变。
                                 #   下挂钩(slanting)：长端仍352.377、短端322.377（与长端差30），最终直线进给=210+30-20=220mm，与其它下挂钩一致。
                                 if self.bottomHooks[number_3*3+2] != 0:
-                                    self.clamp_T2 = np.array([352.37762647, 0.5084193 , 115.37275631]) #下钩长端偏移
+                                    self.clamp_T2 = np.array([352.37762647, 10.5084193 , 115.37275631]) #下钩长端偏移
                                 else:
-                                    self.clamp_T2 = np.array([342.37762647, 0.5084193 , 115.37275631]) #上钩长端偏移(与其它上钩相同)
+                                    self.clamp_T2 = np.array([342.37762647, 10.5084193 , 115.37275631]) #上钩长端偏移(与其它上钩相同)
                                 t2_long = self.clamp_T2.copy()
                                 gua_long = self.cal.GetThePinchPoint(hook_long,grab_euler,self.clamp_T2)
                                 if self.bottomHooks[number_3*3+2] != 0:
-                                    self.clamp_T2 = np.array([322.37762647, 0.5084193 , 115.37275631]) #下钩短端偏移
+                                    self.clamp_T2 = np.array([322.37762647, 10.5084193 , 115.37275631]) #下钩短端偏移
                                 else:
-                                    self.clamp_T2 = np.array([342.37762647, 0.5084193 , 115.37275631]) #上钩短端偏移(未改)
+                                    self.clamp_T2 = np.array([342.37762647, 10.5084193 , 115.37275631]) #上钩短端偏移(未改)
                                 gua_short = self.cal.GetThePinchPoint(hook_short,grab_euler,self.clamp_T2)
                                 
                             # 挂钩插入深度修正：只改最终挂点 gua_short（沿 hook_long->hook_short 方向）

@@ -460,34 +460,35 @@ check('30号过渡点 gua_long 比改前沿插入方向 d 前移10.000mm（原�
 _d_upn, _ax_upn, _info_upn = _insert_feed(165.0, 342.37762647, 312.37762647, 'level')
 check('普通上挂钩(长342.377/短312.377, bias0) 仍为195mm 未变', abs(_d_upn - 195.0) < 1e-6 and abs(_info_upn['bias']) < 1e-9, _d_upn)
 
-for mod, tag in [(ActionSingle, 'ActionSingle'), (ActionSingle_fan, 'ActionSingle_fan')]:
+for mod, tag, yo in [(ActionSingle, 'ActionSingle', '10.5084193'), (ActionSingle_fan, 'ActionSingle_fan', '0.5084193')]:
     src = open(mod.__file__, encoding='utf-8').read().replace('\r\n', '\n')
     i = src.index("                                # 26~31 特殊组：")
     j = src.index("                            # 挂钩插入深度修正", i)
     blk = src[i:j]
-    long_blk = """                                if self.bottomHooks[number_3*3+2] != 0:
-                                    self.clamp_T2 = np.array([352.37762647, 0.5084193 , 115.37275631]) #下钩长端偏移
+    long_blk = ("""                                if self.bottomHooks[number_3*3+2] != 0:
+                                    self.clamp_T2 = np.array([352.37762647, @Y@ , 115.37275631]) #下钩长端偏移
                                 else:
-                                    self.clamp_T2 = np.array([342.37762647, 0.5084193 , 115.37275631]) #上钩长端偏移(与其它上钩相同)
+                                    self.clamp_T2 = np.array([342.37762647, @Y@ , 115.37275631]) #上钩长端偏移(与其它上钩相同)
                                 t2_long = self.clamp_T2.copy()
                                 gua_long = self.cal.GetThePinchPoint(hook_long,grab_euler,self.clamp_T2)
-"""
-    short_blk = """                                if self.bottomHooks[number_3*3+2] != 0:
-                                    self.clamp_T2 = np.array([322.37762647, 0.5084193 , 115.37275631]) #下钩短端偏移
+""").replace('@Y@', yo)
+    short_blk = ("""                                if self.bottomHooks[number_3*3+2] != 0:
+                                    self.clamp_T2 = np.array([322.37762647, @Y@ , 115.37275631]) #下钩短端偏移
                                 else:
-                                    self.clamp_T2 = np.array([342.37762647, 0.5084193 , 115.37275631]) #上钩短端偏移(未改)
-"""
-    check('%s 特殊组[26..31]: 上钩(30等)长端clamp_T2_long=342.377与其它上钩相同; 下钩长端仍352.377' % tag,
+                                    self.clamp_T2 = np.array([342.37762647, @Y@ , 115.37275631]) #上钩短端偏移(未改)
+""").replace('@Y@', yo)
+    check('%s 特殊组[26..31]: 上钩(30等)长端clamp_T2_long=342.377与其它上钩相同; 下钩长端仍352.377 (Y=%s)' % (tag, yo),
           long_blk in blk, len(blk))
-    check('%s 特殊组[26..31]: 下钩短端仍322.377(上轮改动保留, 行程仍220); 上钩短端仍342.377未改' % tag,
+    check('%s 特殊组[26..31]: 下钩短端仍322.377(上轮改动保留, 行程仍220); 上钩短端仍342.377未改 (Y=%s)' % (tag, yo),
           short_blk in blk and '322.37762647' in blk)
     pb = src.index("                            if project['task']['endAddress'][0]['buffList'][0] not in [26, 27, 28, 29,30,31]:")
     pe = src.index("                            # 挂钩插入深度修正", pb)
     norm = src[pb:pe]
-    check('%s 非特殊组普通上钩/下钩偏移未动: 342.377→312.377 与 342.377→282.377 仍在' % tag,
-          'np.array([342.37762647, 0.5084193 , 115.37275631]) #夹爪偏移（x,y,z(上减下加)）' in norm
-          and 'np.array([312.37762647, 0.5084193 , 115.37275631])' in norm
-          and 'np.array([282.37762647, 0.5084193 , 115.37275631])' in norm)
+    check('%s 非特殊组普通上钩/下钩偏移 X/Z 未动: 342.377→312.377 与 342.377→282.377 仍在 (Y=%s)' % (tag, yo),
+          ('np.array([342.37762647, %s , 115.37275631]) #夹爪偏移（x,y,z(上减下加)）' % yo) in norm
+          and ('np.array([312.37762647, %s , 115.37275631])' % yo) in norm
+          and ('np.array([282.37762647, %s , 115.37275631])' % yo) in norm)
+
 
 # ===== H: 撤回 gua_long 额外X−20；仅26/28/30实际上钩的grab1_ts上行段末端过渡点X−20 =====
 print('\n=========== H: 26/28/30上钩 grab1_ts 上行段末端过渡点世界X−20（按实际钩号隔离） ===========')
@@ -1731,6 +1732,38 @@ if os.path.isdir(_dep_dir):
           _dep_py)
 else:
     check('deploy/ 目录存在', False, _dep_dir)
+
+print('\n=========== X9: 2026-12-29 18:00 现场改坐标：8 处 clamp_T2 的 Y 0.5084193→10.5084193 (+10mm) ===========')
+_as_src = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+_as_lines = _as_src.split('\n')
+_pb = _as_src.index("                            if project['task']['endAddress'][0]['buffList'][0] not in [26, 27, 28, 29,30,31]:")
+_pe = _as_src.index("                            # 挂钩插入深度修正", _pb)
+_blk = _as_src[_pb:_pe]
+import re as _re9
+_active = _re9.findall(r'(?m)^\s*self\.clamp_T2 = np\.array\(\[([^\]]+)\]\)', _blk)
+check('_platform_Yarn_impl 中生效的 clamp_T2 赋值共 8 处', len(_active) == 8, len(_active))
+_ys = [float(x.split(',')[1]) for x in _active]
+check('8 处 clamp_T2 的 Y 全部为 10.5084193（旧值 0.5084193 已全部替换，+10.000000mm）',
+      all(abs(y - 10.5084193) < 1e-9 for y in _ys) and _as_src.count(', 0.5084193 , 115.37275631]') == 0,
+      _ys)
+_xs = [round(float(x.split(',')[0]), 8) for x in _active]
+check('8 处 clamp_T2 的 X 分量保持原值（342.377/282.377/342.377/312.377/352.377/342.377/322.377/342.377）',
+      _xs == [342.37762647, 282.37762647, 342.37762647, 312.37762647, 352.37762647, 342.37762647, 322.37762647, 342.37762647], _xs)
+_zs = [float(x.split(',')[2]) for x in _active]
+check('8 处 clamp_T2 的 Z 分量保持 115.37275631 不变', all(abs(z - 115.37275631) < 1e-9 for z in _zs), _zs)
+check('其它 clamp_T2（Y-20 分支的 10.5084193/45.5084193 与 Z=116.37275631）未被波及',
+      'np.array([322.37762647, 10.5084193 , 116.37275631])' in _as_src
+      and 'np.array([322.37762647, 45.5084193 , 116.37275631])' in _as_src)
+check('2026-12-29 新标定（6 组 camera_T/rotation）与串口保护 ERROR_CODE_SERIAL=20032 仍在 ActionSingle.py',
+      "'camera_T': np.array([37.436, 32.988, 216.772])" in _as_src
+      and "'camera_T': np.array([44.587, 41.203, 214.125])" in _as_src
+      and 'ERROR_CODE_SERIAL = 20032' in _as_src and 'hook_shift_retry' in _as_src)
+_dep_as = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ActionSingle.__file__))), 'deploy', 'ActionSingle.py')
+if os.path.exists(_dep_as):
+    check('deploy/ActionSingle.py 与 extracted/ActionSingle.py 逐字节一致',
+          open(_dep_as, 'rb').read() == open(ActionSingle.__file__, 'rb').read())
+else:
+    check('deploy/ActionSingle.py 存在', False, _dep_as)
 
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
