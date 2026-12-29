@@ -1558,6 +1558,146 @@ check('9号钩今天 start.z=643.0 偏差 %.1fmm 超容差28；历史8次全在�
       abs(dz_bad) > ActionSingle_fan.HOOK_START_Z_TOL and all(abs(d) <= ActionSingle_fan.HOOK_START_Z_TOL for d in dz_ok),
       (dz_bad, dz_ok))
 
+print('\n=========== X7: 夹爪串口连续失败自动重开 + 达上限上报通信故障(FT232R EPIPE) ===========')
+check('serialdemo 定义 SERIAL_MAX_CONSEC_FAIL=3 / SERIAL_FAULT_CODE=20032',
+      sd_mod.SERIAL_MAX_CONSEC_FAIL == 3 and sd_mod.SERIAL_FAULT_CODE == 20032)
+_src_cls = inspect.getsource(sd_mod.serialdemo)
+check('serialdemo 为进程内单例（两个SingleAction共用同一串口句柄，close能真正释放tty）',
+      'def __new__(cls' in _src_cls and '_instance_lock' in _src_cls
+      and sd_mod.serialdemo.__new__ is not object.__new__)
+for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
+    check('%s 定义 ERROR_CODE_SERIAL=20032 且与 serialdemo.SERIAL_FAULT_CODE 一致' % tag,
+          getattr(mod, 'ERROR_CODE_SERIAL', None) == 20032 and mod.ERROR_CODE_SERIAL == sd_mod.SERIAL_FAULT_CODE)
+    src_s = open(mod.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+    check('%s executionStep 与 run 均检测 serialdemo.comm_fault 并转 _set_motion_fault' % tag,
+          src_s.count("getattr(self.serialdemo, 'comm_fault', None)") >= 2
+          and "self._set_motion_fault(link, dict(_comm_fault), stage=_comm_fault.get('stage', 'gripper_serial'))" in src_s
+          and "self._set_motion_fault({}, dict(_comm_fault), stage=_comm_fault.get('stage', 'gripper_serial'))" in src_s)
+
+class _FakeSerNoReply:
+    def __init__(self, *a, **k):
+        self.writes = []; self.closed = False; self.cleared = 0
+    def reset_input_buffer(self): self.cleared += 1
+    def write(self, data): self.writes.append(bytes(data))
+    def read(self, n): return b''
+    def close(self): self.closed = True
+
+class _FakeSerGood:
+    def __init__(self, reply):
+        self.reply = reply; self.writes = []; self.closed = False; self.cleared = 0
+    def reset_input_buffer(self): self.cleared += 1
+    def write(self, data): self.writes.append(bytes(data))
+    def read(self, n): return self.reply[:n]
+    def close(self): self.closed = True
+
+def _new_sd_obj(ser):
+    o = object.__new__(sd_mod.serialdemo)
+    o.lock = threading.Lock(); o.ser = ser
+    o.comm_fault = None; o._consec_fail = 0; o._reopen_count = 0
+    o._holdOpen = False; o._holdGap = 75.0; o._holdInterval = 1.0; o._holdThread = None
+    o._holdCount = 0; o._holdBasePos = None; o._holdBaseGap = None; o._holdDeadline = None
+    return o
+
+_orig_find = sd_mod.find_target_port
+_orig_serial_cls = sd_mod.pyserial.Serial
+try:
+    # 真实构造路径：单例（两次 serialdemo() 返回同一对象、只打开一次串口）
+    _ctor_created = []
+    def _factory_ctor(*a, **k):
+        s = _FakeSerNoReply(); _ctor_created.append(s); return s
+    sd_mod.find_target_port = lambda: '/dev/ttyUSB7'
+    sd_mod.pyserial.Serial = _factory_ctor
+    sd_mod.serialdemo._instance = None
+    s_a = sd_mod.serialdemo(); s_b = sd_mod.serialdemo()
+    check('serialdemo() 两次构造返回同一实例，只打开一次串口且锁/保护状态已初始化',
+          s_a is s_b and len(_ctor_created) == 1 and hasattr(s_a, 'lock') and s_a.comm_fault is None
+          and s_a._consec_fail == 0 and s_a._reopen_count == 0 and s_a.ser is _ctor_created[0],
+          (s_a is s_b, len(_ctor_created)))
+    # A) 串口一直无应答：3 次写事务失败 -> 前两次自动重开，第3次锁存 comm_fault，之后不再发帧
+    created = []
+    def _factory_no_reply(*a, **k):
+        s = _FakeSerNoReply(); created.append(s); return s
+    sd_mod.find_target_port = lambda: '/dev/ttyUSB7'
+    sd_mod.pyserial.Serial = _factory_no_reply
+    init_ser = _FakeSerNoReply()
+    o = _new_sd_obj(init_ser)
+    r1 = o.WriteHoldingRegistersg(0)
+    check('第1次写位置失败: 返回False, 连续失败=1/3, 旧句柄已close, 自动重开新口, 未报故障',
+          r1 is False and o._consec_fail == 1 and init_ser.closed is True and len(created) == 1
+          and o.ser is created[0] and o.comm_fault is None,
+          (r1, o._consec_fail, init_ser.closed, len(created)))
+    check('第1次失败时 _write_pos 内部重试3次(每次1帧)后才重开', len(init_ser.writes) == 3 and init_ser.cleared == 3, len(init_ser.writes))
+    r2 = o.WriteHoldingRegistersg(0)
+    check('第2次写位置失败: 连续失败=2/3, 再次自动重开, 仍未报故障',
+          r2 is False and o._consec_fail == 2 and len(created) == 2 and created[0].closed is True
+          and o.ser is created[1] and o.comm_fault is None,
+          (r2, o._consec_fail, len(created)))
+    r3 = o.WriteHoldingRegistersg(0)
+    cf = o.comm_fault or {}
+    check('第3次写位置失败: 达上限 -> comm_fault code=20032 stage=gripper_serial, 不再重开',
+          r3 is False and o._consec_fail == 3 and cf.get('code') == 20032 and cf.get('stage') == 'gripper_serial'
+          and len(created) == 2 and '连续3次' in cf.get('explain', ''),
+          (r3, o._consec_fail, len(created), cf.get('code'), cf.get('stage')))
+    total_writes = len(init_ser.writes) + sum(len(x.writes) for x in created)
+    r4 = o.WriteHoldingRegistersg(0)
+    total_writes2 = len(init_ser.writes) + sum(len(x.writes) for x in created)
+    check('通信故障锁存后不再发帧(不刷屏)，直接返回False',
+          r4 is False and total_writes2 == total_writes and o.comm_fault is cf,
+          (total_writes, total_writes2))
+
+    # B) 失败一次后重开成功：下一次事务成功 -> 连续失败清零，不报故障
+    lo_r, hi_r = sd_mod.crc16_modbus(bytes([0x09, 0x10, 0x03, 0xE8, 0x00, 0x03]))
+    good_reply = bytes([0x09, 0x10, 0x03, 0xE8, 0x00, 0x03, lo_r, hi_r])
+    created2 = []
+    def _factory_good(*a, **k):
+        s = _FakeSerGood(good_reply); created2.append(s); return s
+    sd_mod.pyserial.Serial = _factory_good
+    init_ser2 = _FakeSerNoReply()
+    o2 = _new_sd_obj(init_ser2)
+    b1 = o2._write_pos(255)
+    b2 = o2._write_pos(255)
+    check('失败1次自动重开后下一次写成功: 连续失败清零、不报故障、不再重开',
+          b1 is False and b2 is True and o2._consec_fail == 0 and o2.comm_fault is None
+          and len(created2) == 1 and o2.ser is created2[0] and created2[0].closed is False
+          and len(created2[0].writes) == 1,
+          (b1, b2, o2._consec_fail, len(created2)))
+
+    # C) 重开时设备已不在(VID/PID找不到): 不崩溃，连续失败计数继续，第3次锁存故障
+    sd_mod.find_target_port = lambda: None
+    o3 = _new_sd_obj(_FakeSerNoReply())
+    c1 = o3._write_pos(255); c2 = o3._write_pos(255); c3 = o3._write_pos(255)
+    check('设备掉线找不到FT232R: 重开失败不崩溃, 第3次事务失败后仍锁存 comm_fault(20032)',
+          c1 is False and c2 is False and c3 is False and o3.ser is None
+          and o3._reopen_count == 2 and o3._consec_fail == 3 and (o3.comm_fault or {}).get('code') == 20032,
+          (c1, c2, c3, o3._reopen_count, o3._consec_fail, o3.comm_fault))
+finally:
+    sd_mod.find_target_port = _orig_find
+    sd_mod.pyserial.Serial = _orig_serial_cls
+    sd_mod.serialdemo._instance = None
+
+# D) ActionSingle 把 comm_fault 转成运动故障(上报码20032、清空指令、写锁存)
+for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
+    sa_c = make_sa(mod.SingleAction)
+    sa_c.serialdemo = types.SimpleNamespace(comm_fault={'code': 20032, 'stage': 'gripper_serial', 'explain': 'test serial fault'})
+    old_latch = mod.FAULT_LATCH_FILE
+    tmp_latch = os.path.join(tempfile.gettempdir(), 'test_fault_latched_serial_%s' % tag)
+    mod.FAULT_LATCH_FILE = tmp_latch
+    try:
+        if os.path.exists(tmp_latch): os.remove(tmp_latch)
+        sa_c.links = [{'State': True, 'typeID': 21}]
+        sa_c.executionStep(sa_c.links[0])
+        mf = sa_c.motion_fault or {}
+        check('%s executionStep 检测到 comm_fault -> motion_fault code=20032 stage=gripper_serial, links清空, 写故障锁存' % tag,
+              mf.get('code') == 20032 and mf.get('stage') == 'gripper_serial' and sa_c.last_motion_fault == mf
+              and sa_c.links[0]['State'] is False and sa_c.fault_latched is True and os.path.exists(tmp_latch),
+              (mf.get('code'), mf.get('stage'), sa_c.fault_latched))
+    finally:
+        mod.FAULT_LATCH_FILE = old_latch
+        try:
+            if os.path.exists(tmp_latch): os.remove(tmp_latch)
+        except Exception:
+            pass
+
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
 print('共 %d 项, 通过 %d, 失败 %d' % (len(results), len(results) - len(fails), len(fails)))

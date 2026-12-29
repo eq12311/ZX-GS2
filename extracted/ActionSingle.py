@@ -181,6 +181,7 @@ ARM_L2 = 520.0               # 小臂 mm
 ARM_REACH_MARGIN = 40.0      # 可达余量 mm：腕心距肩 <= L1+L2-余量 才认为可达（历史成功最大 901mm）
 ERROR_CODE_IK = 20031        # 逆解失败时返回给 RCS 的错误码（沿用控制器 20031）
 ERROR_CODE_CANCEL = 2203     # RCS 取消任务时返回的错误码（对应 2203 取消指令）
+ERROR_CODE_SERIAL = 20032    # 夹爪串口连续通信失败(FT232R掉线/读端点stall)时返回给 RCS 的错误码（与 serialdemo.SERIAL_FAULT_CODE 一致）
 
 # ===== 故障后重启安全回零（全自动，无需人工删文件）=====
 # 控制器报警未复位时禁止自动回零；报警复位后重启程序自动清标记并回零。
@@ -575,9 +576,14 @@ class SingleAction(threading.Thread):
     def run(self):
         while not rospy.is_shutdown():
             if self.stepEnble and self.motion_fault is None:
-                link = self.getStep()
-                if link != False:
-                    self.executionStep(link)        
+                _comm_fault = getattr(self.serialdemo, 'comm_fault', None)
+                if _comm_fault is not None:
+                    # 夹爪串口连续失败(FT232R掉线/读端点stall)：置运动故障，由业务线程按 MotionFault 上报停机
+                    self._set_motion_fault({}, dict(_comm_fault), stage=_comm_fault.get('stage', 'gripper_serial'))
+                else:
+                    link = self.getStep()
+                    if link != False:
+                        self.executionStep(link)
             time.sleep(0.01)
 
     def getStep(self):
@@ -599,6 +605,12 @@ class SingleAction(threading.Thread):
         if link == None:
             return
         if self.motion_fault is not None:   # A: 已发生逆解失败等运动故障, 不再执行任何指令
+            return
+        # 夹爪串口连续通信失败(FT232R USB掉线/读端点stall)：serialdemo 已锁存 comm_fault，
+        # 在此转成运动故障上报并终止当前任务，不再对夹爪指令无限重试刷 recv data error:b''。
+        _comm_fault = getattr(self.serialdemo, 'comm_fault', None)
+        if _comm_fault is not None:
+            self._set_motion_fault(link, dict(_comm_fault), stage=_comm_fault.get('stage', 'gripper_serial'))
             return
         #if link == None:
         #    return

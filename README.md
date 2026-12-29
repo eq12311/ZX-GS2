@@ -33,10 +33,10 @@
 
 | 文件 | SHA256 前 16 位 | 说明 |
 |---|---|---|
-| `ActionSingle.py` | `bb229edc9db0a40c` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）** |
-| `ActionSingle_fan.py` | `7988ff895dcaacec` | 同上（含 2026-12-29 新标定，已同步到实际加载的 fan 文件），含 `SingleAction2 = SingleAction` |
+| `ActionSingle.py` | `61c63951dfdd4b7f` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）**；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）** |
+| `ActionSingle_fan.py` | `82c376c899221094` | 同上（含 2026-12-29 新标定，已同步到实际加载的 fan 文件），含 `SingleAction2 = SingleAction`；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）** |
 | `ScaraDriver.py` | `45a00866454aa059` | 报警10017/20018识别；J5<0 腕部翻转拦截；轮询日志限流；WayPoint2 20018 等到位瞬态重试 |
-| `serialdemo.py` | `d7971cfaefe47ead` | 夹爪使能 WriteHoldingRegistersk1/k2 改为清缓冲+单发+精确读8字节校验（修复回原点前约10秒刷 `recv data error` 卡顿） |
+| `serialdemo.py` | `2b404b17bf038360` | 夹爪串口通信保护：连续3次事务失败自动 close+按VID/PID重开 FT232R 串口（清 EPIPE stall），达上限锁存 comm_fault(code=20032) 由 ActionSingle 上报 MotionFault；serialdemo 进程内单例（两个 SingleAction 共用同一句柄）；夹爪使能 k1/k2 清缓冲+单发+精确读8字节校验 |
 | `upperConnectROS.py` | `52ddc7064bb935df` | 新增 report_fault：失败时 ret_code=故障码、arm_status=2、act_status=2(未完成)、锁定 Error、发布 /robot_alarm |
 | `robot.py` | `321440a8c483dba2` | platform_Yarn/Yarn_platform 返回 False 时 _abort_on_fault 上报故障并终止业务线程，不再上报完成/不清故障 |
 | `upperConnectVisual.py` | `ae8e08a1d85966d7` | 视觉通信接收超时 10s→12.5s、去掉超时后额外 1s sleep；握手失败日志限流 |
