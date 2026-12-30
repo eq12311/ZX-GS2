@@ -34,8 +34,8 @@
 
 | 文件 | SHA256 前 16 位 | 说明 |
 |---|---|---|
-| `ActionSingle.py` | `c5463e8090e31956` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）**；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）**；**现场实际加载（2026-12-29 起 robot.py 只导入并实例化本文件）**；**2026-12-29 18:00 现场改坐标：8 处 clamp_T2 的 Y 0.5084193→10.5084193（+10mm，X/Z 不变）**；**2026-12-30 开机自动使能：error=0/errcode=0/enable=0 时自动 GrpEnable 并回读 enable=1 后清除锁存继续回零**；**2026-12-30 上钩过渡点沿挂钩方向内移 2cm（远离大圆机内圈，下钩/挂点/深度不变）** |
-| `ScaraDriver.py` | `45a00866454aa059` | 报警10017/20018识别；J5<0 腕部翻转拦截；轮询日志限流；WayPoint2 20018 等到位瞬态重试 |
+| `ActionSingle.py` | `2a2ffd475d641281` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）**；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）**；**现场实际加载（2026-12-29 起 robot.py 只导入并实例化本文件）**；**2026-12-29 18:00 现场改坐标：8 处 clamp_T2 的 Y 0.5084193→10.5084193（+10mm，X/Z 不变）**；**2026-12-30 开机自动使能：error=0/errcode=0/enable=0 时自动 GrpEnable 并回读 enable=1 后清除锁存继续回零**；**2026-12-30 上钩过渡点沿挂钩方向内移 2cm（远离大圆机内圈，下钩/挂点/深度不变）**；**2026-12-30 26~31特殊组 J5<-75° 腕部翻转直接拦截（ActionSingle 同步当前钩号给 ScaraDriver）** |
+| `ScaraDriver.py` | `f1b14c908cf215dd` | 报警10017/20018识别；J5<0 腕部翻转拦截（26~31 特殊组 J5<-75° 直接拦截防10017 axis=6）；轮询日志限流；WayPoint2 20018 等到位瞬态重试 |
 | `serialdemo.py` | `2b404b17bf038360` | 夹爪串口通信保护：连续3次事务失败自动 close+按VID/PID重开 FT232R 串口（清 EPIPE stall），达上限锁存 comm_fault(code=20032) 由 ActionSingle 上报 MotionFault；serialdemo 进程内单例（两个 SingleAction 共用同一句柄）；夹爪使能 k1/k2 清缓冲+单发+精确读8字节校验 |
 | `upperConnectROS.py` | `52ddc7064bb935df` | 新增 report_fault：失败时 ret_code=故障码、arm_status=2、act_status=2(未完成)、锁定 Error、发布 /robot_alarm |
 | `robot.py` | `5d94ef097fa527ff` | 2026-12-29 起只 `from ActionSingle import *` 并只实例化一个 `SingleAction`，不再导入/实例化 `ActionSingle_fan.py`/`SingleAction2`；platform_Yarn/Yarn_platform 返回 False 时 _abort_on_fault 上报故障并终止业务线程，不再上报完成/不清故障 |

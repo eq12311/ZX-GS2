@@ -1153,7 +1153,7 @@ check('ScaraDriver 定义 IK_FLIP_REJECT_J5=-120.0 且保留 IK_FLIP_J5_MIN=0.0'
       ScaraDriver.IK_FLIP_REJECT_J5 == -120.0 and ScaraDriver.IK_FLIP_J5_MIN == 0.0)
 check('WayPointEx3 大角度翻转直接拦截分支存在',
       'if c[4] < IK_FLIP_REJECT_J5:' in ScaraDriver.SCARAConnect.WayPointEx3.__code__.co_consts.__repr__()
-      or '大角度腕部翻转直接拦截' in open(ScaraDriver.__file__, encoding='utf-8').read())
+      or '腕部翻转直接拦截' in open(ScaraDriver.__file__, encoding='utf-8').read())
 
 def _flip_case(j5_orig, replies, pos='186,-356,520,0,90,-180'):
     sc = FakeScara(fail_targets=set())
@@ -1937,6 +1937,62 @@ check('调用顺序: gua_short 计算 -> 上钩内移 -> hook_insert_target（�
       _i_gs < _i_call < _i_ins, (_i_gs, _i_call, _i_ins))
 check('日志会打印上钩过渡点内移量（现场可核对）',
       '上钩过渡点向挂钩方向内移{:.1f}mm' in _as11)
+
+print('\n=========== X12: 仅 26~31 特殊组腕部翻转临界切换直接拦截（防 10017 axis=6） ===========')
+check('ScaraDriver 定义 IK_FLIP_SPECIAL_HOOKS=(26..31) / IK_FLIP_SPECIAL_REJECT_J5=-75.0 / 原全局 -120 / -60 不变',
+      ScaraDriver.IK_FLIP_SPECIAL_HOOKS == (26, 27, 28, 29, 30, 31)
+      and ScaraDriver.IK_FLIP_SPECIAL_REJECT_J5 == -75.0
+      and ScaraDriver.IK_FLIP_REJECT_J5 == -120.0
+      and ScaraDriver.IK_FLIP_DEEP_J5 == -60.0,
+      (getattr(ScaraDriver, 'IK_FLIP_SPECIAL_HOOKS', None), getattr(ScaraDriver, 'IK_FLIP_SPECIAL_REJECT_J5', None)))
+
+def _wrist_case(hook_id, j5_orig, second_reply, pos='-403.397,-124.056,944,5,8,-50'):
+    sc = FakeScara(fail_targets=set())
+    sc.squeue = HookQueue(sc)
+    sc.active_hook_id = hook_id
+    seed = [-166.626, 11.930, 96.563, -189.437, 83.802, -62.771]
+    if second_reply is None:
+        replies = [('GetInverseKin,OK,-166.626,11.930,96.563,-9.437,{:.3f},-242.771,;'.format(j5_orig)).encode()]
+    else:
+        replies = [('GetInverseKin,OK,-166.626,11.930,96.563,-9.437,{:.3f},-242.771,;'.format(j5_orig)).encode(), second_reply]
+    sc.ik_replies = replies
+    link = {'pos': pos, 'pos1': seed}
+    return sc, sc.WayPointEx3(link), link
+
+_normal_reply = b'GetInverseKin,OK,-166.626,11.930,96.563,-189.437,83.802,-62.771,;'
+# 1) 31号钩真实场景 J5=-83.8 (< -75) -> 直接拦截，不发第二次 GetInverseKin
+sc31, ok31, link31 = _wrist_case(31, -83.8, _normal_reply)
+check('31号特殊组 J5=-83.8 -> 直接拦截返回False、只发1次逆解、last_ik_fail=20031 含“26~31特殊组腕部翻转直接拦截”',
+      ok31 is False and len(sc31.sent) == 1
+      and (sc31.last_ik_fail or {}).get('code') == 20031
+      and '26~31特殊组腕部翻转直接拦截' in (sc31.last_ik_fail or {}).get('explain', ''),
+      (ok31, len(sc31.sent), sc31.last_ik_fail))
+# 2) 26~31 全部拦截
+for _h in ScaraDriver.IK_FLIP_SPECIAL_HOOKS:
+    _sc, _ok, _ = _wrist_case(_h, -83.8, _normal_reply)
+    check('%d号特殊组 J5=-83.8 直接拦截(不翻到正常支)' % _h,
+          _ok is False and len(_sc.sent) == 1 and (_sc.last_ik_fail or {}).get('code') == 20031)
+# 3) 非特殊组 J5=-83.8 仍走等价正常支重算（零影响）
+sc20, ok20, link20 = _wrist_case(20, -83.8, _normal_reply)
+check('非特殊组(20号) J5=-83.8 仍按原逻辑重算正常支(J5=+83.8)成功，不受影响',
+      ok20 is True and len(sc20.sent) == 2 and abs(link20['pos1'][4] - 83.802) < 1e-9,
+      (ok20, len(sc20.sent), link20['pos1']))
+# 4) 特殊组浅角度 J5=-50 (>-60) 根本不进入翻转块，仍正常放行
+sc30s, ok30s, _ = _wrist_case(30, -50.0, _normal_reply)
+check('特殊组浅角度 J5=-50.0 不进入翻转拦截块，直接放行(不误杀)',
+      ok30s is True and len(sc30s.sent) == 1 and sc30s.last_ik_fail is None)
+# 5) 特殊组 J5=-119.9（< -75）比全局 -120 更严格，也被拦截；J5=-74.9 走重算
+sc30b, ok30b, _ = _wrist_case(30, -119.9, _normal_reply)
+check('特殊组 J5=-119.9 被 -75 阈值拦截（比全局 -120 更严格）', ok30b is False and len(sc30b.sent) == 1)
+sc30c, ok30c, link30c = _wrist_case(30, -74.9, _normal_reply)
+check('特殊组 J5=-74.9 仍走重算正常支（阈值边界）', ok30c is True and len(sc30c.sent) == 2)
+# 6) ActionSingle 源码：typeID 19 前同步 active_hook_id，useHook 计算后保存 active_use_hook
+_as12 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('ActionSingle typeID==19 调用 WayPointEx3 前设置 scara.active_hook_id = useHook[number_3]',
+      "self.scara.active_hook_id = useHook[number_3] if (number_3 < len(useHook)) else None" in _as12
+      and _as12.index('self.scara.active_hook_id = useHook[number_3]') < _as12.index('self.scara.WayPointEx3(link)'))
+check('ActionSingle useHook = result[2] 后同步 self.scara.active_use_hook',
+      'self.scara.active_use_hook = list(useHook)' in _as12)
 
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]

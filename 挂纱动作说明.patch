@@ -1,5 +1,5 @@
 diff --git a/ActionSingle.py b/ActionSingle.py
-index 19ef6da..086d173 100644
+index 19ef6da..f132304 100644
 --- a/ActionSingle.py
 +++ b/ActionSingle.py
 @@ -14,6 +14,7 @@ import datetime
@@ -529,7 +529,15 @@ index 19ef6da..086d173 100644
                  
      # 设置最高速度
          if link['typeID'] == 17:
-@@ -400,12 +752,20 @@ class SingleAction(threading.Thread):
+@@ -397,15 +749,28 @@ class SingleAction(threading.Thread):
+                 
+    # 连贯动作的世界转关节
+         if link['typeID'] == 19:
++            # 让 ScaraDriver 知道当前挂纱钩号：26~31 特殊组腕部翻转临界切换直接拦截
++            try:
++                self.scara.active_hook_id = useHook[number_3] if (number_3 < len(useHook)) else None
++            except Exception:
++                self.scara.active_hook_id = None
              link['pos1'] = config.currentaxle
              if self.scara.WayPointEx3(link):
                  link['State'] = False
@@ -550,7 +558,7 @@ index 19ef6da..086d173 100644
                      
                  
      #视觉识别
-@@ -420,13 +780,130 @@ class SingleAction(threading.Thread):
+@@ -420,13 +785,130 @@ class SingleAction(threading.Thread):
                  link['State'] = None
  
  
@@ -681,7 +689,7 @@ index 19ef6da..086d173 100644
                          action = 1
                          
                          print("+---------------")
-@@ -457,6 +934,19 @@ class SingleAction(threading.Thread):
+@@ -457,6 +939,19 @@ class SingleAction(threading.Thread):
                          a = {"vector300":vector300,"euler300":euler300}
                          return a
      
@@ -701,7 +709,7 @@ index 19ef6da..086d173 100644
      def stopAction(self,mode):
          if mode == 0:
              self.actionState = False
-@@ -495,8 +985,28 @@ class SingleAction(threading.Thread):
+@@ -495,8 +990,28 @@ class SingleAction(threading.Thread):
  
      #从托盘抓纱到载台动作组
      def tray_platform(self,vector300,euler300,yarn1,parameter3,materialID):
@@ -730,7 +738,7 @@ index 19ef6da..086d173 100644
              if action1 == 0:#初始化
                  if self.getStep() == False: 
                      number_1 = 0
-@@ -579,9 +1089,9 @@ class SingleAction(threading.Thread):
+@@ -579,9 +1094,9 @@ class SingleAction(threading.Thread):
                          vector300 = np.array([current_vector['x'],current_vector['y'],current_vector['z']])
                          euler300 = { 'u':current_vector['u'], 'v':current_vector['v'], 'w':current_vector['w']}
                      else :
@@ -742,7 +750,7 @@ index 19ef6da..086d173 100644
                          current_vector = self.object_full(vector300,euler300,vector4,euler4,limitH1,limitH2,parameter3,960)
                          vector300 = np.array([current_vector['x'],current_vector['y'],current_vector['z']])
                          euler300 = { 'u':current_vector['u'], 'v':current_vector['v'], 'w':current_vector['w']}
-@@ -599,6 +1109,7 @@ class SingleAction(threading.Thread):
+@@ -599,6 +1114,7 @@ class SingleAction(threading.Thread):
                          number_1 += 1
                      else :
                          grab_vissss_21s = self.cal.GetOneList(grab_vissss_20,50)
@@ -750,7 +758,7 @@ index 19ef6da..086d173 100644
                          config.log.logger.info("放纱坐标2020"+":"+str(len(grab_vissss_20))+":"+str(grab_vissss_20))
                          config.log.logger.info("放纱坐标2021"+":"+str(len(grab_vissss_21s))+":"+str(grab_vissss_21s))
                          for i in range(len(grab_vissss_21s)):
-@@ -643,6 +1154,12 @@ class SingleAction(threading.Thread):
+@@ -643,6 +1159,12 @@ class SingleAction(threading.Thread):
                              twice_point = self.cal.GetTwiceIdentPoint(grabs[0],self.camera_T,twice_euler[0],350)
                              twice_point[2] = 500
                              config.log.logger.info("识别纱锭详细位置同侧"+":"+str(twice_point)+":"+str(twice_euler[0]))
@@ -763,7 +771,7 @@ index 19ef6da..086d173 100644
                              current_vector = self.single_yarn(vector300,euler300,twice_point,twice_euler[0],limitH1,limitH2)
                              vector300 = np.array([current_vector['x'],current_vector['y'],current_vector['z']])
                              euler300 = { 'u':current_vector['u'], 'v':current_vector['v'], 'w':current_vector['w']}
-@@ -808,8 +1325,35 @@ class SingleAction(threading.Thread):
+@@ -808,8 +1330,35 @@ class SingleAction(threading.Thread):
  
      #从载台抓纱到纱勾动作组
      def platform_Yarn(self,vector,euler,yarn1,parameter3,project,materialID):
@@ -799,7 +807,7 @@ index 19ef6da..086d173 100644
          
              if action2 == 0:#初始化
                  if self.getStep() == False: 
-@@ -818,6 +1362,7 @@ class SingleAction(threading.Thread):
+@@ -818,6 +1367,7 @@ class SingleAction(threading.Thread):
                      number_3 = 0
                      number_5 = 0
                      number_5_1 = 0
@@ -807,7 +815,7 @@ index 19ef6da..086d173 100644
                      number_5_2 = 0
                      number_5_3 = 0              # 上挂钩同位置重复识别次数
                      upperHook_samples = []      # 上挂钩多次识别结果缓存
-@@ -908,6 +1453,19 @@ class SingleAction(threading.Thread):
+@@ -908,7 +1458,25 @@ class SingleAction(threading.Thread):
                          a = {"vector300":vector300,"euler300":euler300}
                          return False,a,errorCode
  
@@ -825,9 +833,15 @@ index 19ef6da..086d173 100644
 +                                    break
 +
                      useHook = result[2]
++                    # 挂纱任务开始即把钩号表传给 ScaraDriver（供 26~31 特殊组腕部翻转拦截判定）
++                    try:
++                        self.scara.active_use_hook = list(useHook)
++                    except Exception:
++                        pass
                      #hookLoc = code.getFirstLocation(result[1],result[2])                    
                      #for i in result[3]:
-@@ -997,6 +1555,10 @@ class SingleAction(threading.Thread):
+                     #    useHook.append((i-1)%6)
+@@ -997,6 +1565,10 @@ class SingleAction(threading.Thread):
                          if number_5_1 == 0:
                              vector3 = bottomHook_twice_point[hooks2]
                              euler3 =  bottomHook_twice_euler[hooks2]
@@ -838,7 +852,7 @@ index 19ef6da..086d173 100644
                              vector3_2021 = copy.deepcopy(vector3)
                              euler3_2021 = copy.deepcopy(euler3)
                              #direction2 = bottomHook_twice_1[0]
-@@ -1418,46 +1980,110 @@ class SingleAction(threading.Thread):
+@@ -1418,46 +1990,110 @@ class SingleAction(threading.Thread):
  
                              if project['task']['endAddress'][0]['buffList'][0] not in [26, 27, 28, 29,30,31]:
                                  if project['task']['endAddress'][0]['buffList'][0] in [24, 42, 6, 60]:
@@ -963,7 +977,7 @@ index 19ef6da..086d173 100644
                              self.vector1002.append(gua_short)
                              
  
-@@ -1499,21 +2125,34 @@ class SingleAction(threading.Thread):
+@@ -1499,21 +2135,34 @@ class SingleAction(threading.Thread):
                                  self.clamp_T2 = np.array([322.37762647, 10.5084193 , 116.37275631]) #夹爪偏移
                              else:
                                  self.clamp_T2 = np.array([322.37762647, 45.5084193 , 116.37275631]) #夹爪偏移
@@ -1002,7 +1016,7 @@ index 19ef6da..086d173 100644
                              derVector =np.array(((np.mat(self.RotationMatrix)).I)@(hook_long - hook_short))[0]
                              #code.saveAangle(fileName,derVector,useHook[number_3])#记录挂钩数据                        
                              self.vector1000.append(grab_point)
-@@ -1598,8 +2237,35 @@ class SingleAction(threading.Thread):
+@@ -1598,8 +2247,35 @@ class SingleAction(threading.Thread):
  
      #从纱架抓纱到载盘
      def Yarn_platform(self,vector300,euler300,yarn1,parameter3,project,materialID):
@@ -1038,7 +1052,7 @@ index 19ef6da..086d173 100644
  
              if action3 == 0:#初始化
                  if self.getStep() == False: 
-@@ -1838,8 +2504,28 @@ class SingleAction(threading.Thread):
+@@ -1838,8 +2514,28 @@ class SingleAction(threading.Thread):
              
      #从载盘抓纱到托盘
      def platform_tray(self,vector300,euler300,yarn1,parameter3,materialID):
@@ -1067,7 +1081,7 @@ index 19ef6da..086d173 100644
  
              if action4 == 0:#初始化
                  if self.getStep() == False: 
-@@ -2176,7 +2862,7 @@ class SingleAction(threading.Thread):
+@@ -2176,7 +2872,7 @@ class SingleAction(threading.Thread):
  
  
      #上纱型动作
@@ -1076,7 +1090,7 @@ index 19ef6da..086d173 100644
  
          hight =0
          vector2 = copy.deepcopy(vector)
-@@ -2212,7 +2898,8 @@ class SingleAction(threading.Thread):
+@@ -2212,7 +2908,8 @@ class SingleAction(threading.Thread):
          vector5_1 =Tmodule.Assembly(vector5,euler5)
          poss.append(vector4_1)
  
@@ -1086,7 +1100,7 @@ index 19ef6da..086d173 100644
          euler6 = { 'u':0, 'v':0, 'w':0}
          vector6_1 =Tmodule.Assembly(vector6,euler6)
          poss.append(vector6_1)
-@@ -2408,6 +3095,7 @@ class SingleAction(threading.Thread):
+@@ -2408,6 +3105,7 @@ class SingleAction(threading.Thread):
          current_vector = self.recognition3_121(vector,euler,vector1,euler1,limitH1,limitH2)
          poss.append(current_vector["poss"][0])
          links1 += self.setLinks.links_action4(poss,1000)
@@ -1094,7 +1108,7 @@ index 19ef6da..086d173 100644
          poss = []
          poss.append(current_vector["poss"][4])
          poss.append(current_vector["poss"][5])
-@@ -2765,6 +3453,7 @@ class SingleAction(threading.Thread):
+@@ -2765,6 +3463,7 @@ class SingleAction(threading.Thread):
          poss.append(current_vector["poss"][0])
          #links1 = self.setLinks.links_action9() 
          links1 = self.setLinks.links_action4(poss,1000)
@@ -1102,7 +1116,7 @@ index 19ef6da..086d173 100644
          config.log.logger.info("识别纱锭详细位置不同侧移动轨迹1"+":"+str(poss))
          poss = []
          poss.append(current_vector["poss"][4])
-@@ -2894,6 +3583,10 @@ class SingleAction(threading.Thread):
+@@ -2894,6 +3593,10 @@ class SingleAction(threading.Thread):
      def grab1 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3):
          action = 0
          while config.moveState != True:
@@ -1113,7 +1127,7 @@ index 19ef6da..086d173 100644
              if action == 0:
                  if self.getStep() == False: 
                      poss = []
-@@ -2913,15 +3606,16 @@ class SingleAction(threading.Thread):
+@@ -2913,15 +3616,16 @@ class SingleAction(threading.Thread):
                  
              if action == 1:
                  if self.getStep() == False: 
@@ -1131,7 +1145,7 @@ index 19ef6da..086d173 100644
                      
                      poss = []
                      poss.append(current_vector["poss"][2])
-@@ -2937,7 +3631,7 @@ class SingleAction(threading.Thread):
+@@ -2937,7 +3641,7 @@ class SingleAction(threading.Thread):
                      vector3_1 =Tmodule.Assembly(vector3,euler3)
                      poss.append(vector3_1)
                  
@@ -1140,7 +1154,7 @@ index 19ef6da..086d173 100644
                      links1 += self.setLinks.links_action7()
                      links1 += self.setLinks.links_action3()
                      links1 += self.setLinks.links_action5(1)
-@@ -2971,6 +3665,7 @@ class SingleAction(threading.Thread):
+@@ -2971,6 +3675,7 @@ class SingleAction(threading.Thread):
                      poss = []
                      poss.append(vector6_1)
                      links1 += self.setLinks.links_action4(poss,1000)
@@ -1148,7 +1162,7 @@ index 19ef6da..086d173 100644
                      
                      
                      
-@@ -2982,18 +3677,27 @@ class SingleAction(threading.Thread):
+@@ -2982,18 +3687,27 @@ class SingleAction(threading.Thread):
                      #links1 += self.setLinks.links_action9() 
                      links1 += self.setLinks.links_action8(poss)
  
@@ -1182,7 +1196,7 @@ index 19ef6da..086d173 100644
                      poss += current_vector["poss"]
                      vector100_1 = current_vector["vector1_1"]
                  
-@@ -3008,9 +3712,13 @@ class SingleAction(threading.Thread):
+@@ -3008,9 +3722,13 @@ class SingleAction(threading.Thread):
                  if self.getStep() == False: 
                      return  vector100_1
  
@@ -1197,7 +1211,7 @@ index 19ef6da..086d173 100644
              if action == 0:
                  if self.getStep() == False: 
                      poss = []
-@@ -3030,14 +3738,15 @@ class SingleAction(threading.Thread):
+@@ -3030,14 +3748,15 @@ class SingleAction(threading.Thread):
                  
              if action == 1:
                  if self.getStep() == False: 
@@ -1215,7 +1229,7 @@ index 19ef6da..086d173 100644
                      poss = []
                      poss = current_vector["poss"]
                      links1 += self.setLinks.links_action9() 
-@@ -3050,7 +3759,7 @@ class SingleAction(threading.Thread):
+@@ -3050,7 +3769,7 @@ class SingleAction(threading.Thread):
                      vector3_1 =Tmodule.Assembly(vector3,euler3)
                      poss.append(vector3_1)
                  
@@ -1224,7 +1238,7 @@ index 19ef6da..086d173 100644
                      links1 += self.setLinks.links_action7()
                      links1 += self.setLinks.links_action3()
                      links1 += self.setLinks.links_action5(1)
-@@ -3084,6 +3793,7 @@ class SingleAction(threading.Thread):
+@@ -3084,6 +3803,7 @@ class SingleAction(threading.Thread):
                      poss = []
                      poss.append(vector6_1)
                      links1 += self.setLinks.links_action4(poss,1000)
@@ -1232,7 +1246,7 @@ index 19ef6da..086d173 100644
                      
                      poss = []
                      poss.append(vector8_1)
-@@ -3093,18 +3803,27 @@ class SingleAction(threading.Thread):
+@@ -3093,18 +3813,27 @@ class SingleAction(threading.Thread):
                      #links1 += self.setLinks.links_action9() 
                      links1 += self.setLinks.links_action8(poss)
  
@@ -1266,7 +1280,7 @@ index 19ef6da..086d173 100644
                      poss += current_vector["poss"]
                      vector100_1 = current_vector["vector1_1"]
                  
-@@ -3121,6 +3840,10 @@ class SingleAction(threading.Thread):
+@@ -3121,6 +3850,10 @@ class SingleAction(threading.Thread):
      def grab1_ts1 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3):
          action = 0
          while config.moveState != True:
@@ -1277,7 +1291,7 @@ index 19ef6da..086d173 100644
              if action == 0:
                  if self.getStep() == False: 
                      poss = []
-@@ -3140,14 +3863,15 @@ class SingleAction(threading.Thread):
+@@ -3140,14 +3873,15 @@ class SingleAction(threading.Thread):
                  
              if action == 1:
                  if self.getStep() == False: 
@@ -1294,7 +1308,7 @@ index 19ef6da..086d173 100644
                      poss = []
                      poss = current_vector["poss"]
                      links1 += self.setLinks.links_action9() 
-@@ -3160,7 +3884,7 @@ class SingleAction(threading.Thread):
+@@ -3160,7 +3894,7 @@ class SingleAction(threading.Thread):
                      vector3_1 =Tmodule.Assembly(vector3,euler3)
                      poss.append(vector3_1)
                  
@@ -1303,7 +1317,7 @@ index 19ef6da..086d173 100644
                      links1 += self.setLinks.links_action7()
                      links1 += self.setLinks.links_action3()
                      links1 += self.setLinks.links_action5(1)
-@@ -3175,13 +3899,14 @@ class SingleAction(threading.Thread):
+@@ -3175,13 +3909,14 @@ class SingleAction(threading.Thread):
                      config.log.logger.info("过渡点关节坐标"+":"+str(vector15_1))
                      
                      vector6 = copy.deepcopy(vector3)
@@ -1321,7 +1335,7 @@ index 19ef6da..086d173 100644
  
                      config.log.logger.info("过渡坐标"+":"+str(vector8))
                      vector6_1 = Tmodule.Assembly(vector6,euler6)
-@@ -3194,6 +3919,7 @@ class SingleAction(threading.Thread):
+@@ -3194,6 +3929,7 @@ class SingleAction(threading.Thread):
                      poss = []
                      poss.append(vector6_1)
                      links1 += self.setLinks.links_action4(poss,1000)
@@ -1329,7 +1343,7 @@ index 19ef6da..086d173 100644
                      
                      poss = []
                      poss.append(vector8_1)
-@@ -3231,6 +3957,10 @@ class SingleAction(threading.Thread):
+@@ -3231,6 +3967,10 @@ class SingleAction(threading.Thread):
      def grab1_ts2 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3):
          action = 0
          while config.moveState != True:
@@ -1340,7 +1354,7 @@ index 19ef6da..086d173 100644
              if action == 0:
                  if self.getStep() == False: 
                      poss = []
-@@ -3250,14 +3980,15 @@ class SingleAction(threading.Thread):
+@@ -3250,14 +3990,15 @@ class SingleAction(threading.Thread):
                  
              if action == 1:
                  if self.getStep() == False: 
@@ -1357,7 +1371,7 @@ index 19ef6da..086d173 100644
                      poss = []
                      poss = current_vector["poss"]
                      links1 += self.setLinks.links_action9() 
-@@ -3270,7 +4001,7 @@ class SingleAction(threading.Thread):
+@@ -3270,7 +4011,7 @@ class SingleAction(threading.Thread):
                      vector3_1 =Tmodule.Assembly(vector3,euler3)
                      poss.append(vector3_1)
                  
@@ -1366,7 +1380,7 @@ index 19ef6da..086d173 100644
                      links1 += self.setLinks.links_action7()
                      links1 += self.setLinks.links_action3()
                      links1 += self.setLinks.links_action5(1)
-@@ -3285,13 +4016,14 @@ class SingleAction(threading.Thread):
+@@ -3285,13 +4026,14 @@ class SingleAction(threading.Thread):
                      config.log.logger.info("过渡点关节坐标"+":"+str(vector15_1))
                      
                      vector6 = copy.deepcopy(vector3)
@@ -1384,7 +1398,7 @@ index 19ef6da..086d173 100644
  
                      config.log.logger.info("过渡坐标"+":"+str(vector8))
                      vector6_1 = Tmodule.Assembly(vector6,euler6)
-@@ -3304,6 +4036,7 @@ class SingleAction(threading.Thread):
+@@ -3304,6 +4046,7 @@ class SingleAction(threading.Thread):
                      poss = []
                      poss.append(vector6_1)
                      links1 += self.setLinks.links_action4(poss,1000)
@@ -1392,7 +1406,7 @@ index 19ef6da..086d173 100644
                      
                      poss = []
                      poss.append(vector8_1)
-@@ -3353,6 +4086,10 @@ class SingleAction(threading.Thread):
+@@ -3353,6 +4096,10 @@ class SingleAction(threading.Thread):
      def discharge1 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3):
          action = 0
          while config.moveState != True:
@@ -1403,7 +1417,7 @@ index 19ef6da..086d173 100644
              if action == 0:
                  if self.getStep() == False: 
                      vector_1 = Tmodule.Assembly(vector,euler)
-@@ -3424,6 +4161,10 @@ class SingleAction(threading.Thread):
+@@ -3424,6 +4171,10 @@ class SingleAction(threading.Thread):
                    #   起始点，       夹取点，         放置点
          action = 0
          while config.moveState != True:
@@ -1414,7 +1428,7 @@ index 19ef6da..086d173 100644
              if action == 0:
                  if self.getStep() == False: 
                      poss = []
-@@ -3455,6 +4196,7 @@ class SingleAction(threading.Thread):
+@@ -3455,6 +4206,7 @@ class SingleAction(threading.Thread):
                      vector200 = [87,-37.400,86.149,-192.845,26.824,-178]
                      config.currentaxle = copy.deepcopy(vector200)
                      links1 += self.setLinks.links_action4(poss,1000)
@@ -1422,7 +1436,7 @@ index 19ef6da..086d173 100644
                      
                      poss = []
                      vector10[0] = 350
-@@ -3496,11 +4238,7 @@ class SingleAction(threading.Thread):
+@@ -3496,11 +4248,7 @@ class SingleAction(threading.Thread):
                      poss.append(vector6_1)
                      
                      links1 = self.setLinks.links_action4(poss,1000)
@@ -1435,7 +1449,7 @@ index 19ef6da..086d173 100644
                      
                      poss = []
                      poss.append(vector7_1)
-@@ -3508,6 +4246,8 @@ class SingleAction(threading.Thread):
+@@ -3508,6 +4256,8 @@ class SingleAction(threading.Thread):
                      config.currentaxle = copy.deepcopy(vector3)
      
                      links1 += self.setLinks.links_action8(poss)
@@ -1444,7 +1458,7 @@ index 19ef6da..086d173 100644
                      links1 += self.setLinks.links_action7() 
                      
                      self.links = links1
-@@ -3522,6 +4262,10 @@ class SingleAction(threading.Thread):
+@@ -3522,6 +4272,10 @@ class SingleAction(threading.Thread):
                    #   起始点，       夹取点，         放置点
          action = 0
          while config.moveState != True:
@@ -1455,7 +1469,7 @@ index 19ef6da..086d173 100644
              if action == 0:
                  if self.getStep() == False: 
                      poss = []
-@@ -3587,6 +4331,7 @@ class SingleAction(threading.Thread):
+@@ -3587,6 +4341,7 @@ class SingleAction(threading.Thread):
                      vector6_1 = Tmodule.Assembly(vector6,euler6)
                      poss.append(vector6_1)
                      links1 = self.setLinks.links_action4(poss,1000)
@@ -2863,10 +2877,10 @@ index 428e96e..9e78dcd 100644
 +# 提供别名，避免启动时报 name 'SingleAction2' is not defined。
 +SingleAction2 = SingleAction
 diff --git a/ScaraDriver.py b/ScaraDriver.py
-index a246952..a528350 100644
+index a246952..a7b9836 100644
 --- a/ScaraDriver.py
 +++ b/ScaraDriver.py
-@@ -24,8 +24,45 @@ import time
+@@ -24,8 +24,50 @@ import time
  import threading
  import serial
  
@@ -2896,6 +2910,11 @@ index a246952..a528350 100644
 +# 15:38 第1轴限位 10017 防护：原解 J5 < -120° 属大角度翻转，翻到正常支后 J5≈+130° 接近腕部限位，
 +# 后续 CP 直线下探/抬升易触发控制器轴限位违反(10017)。故大角度翻转直接按 fault 拦截，不做等价重算。
 +IK_FLIP_REJECT_J5 = -120.0      # 原解 J5 < 此值 → 直接拦截（不做翻转重算）
++# 2026-12-30 现场：仅 26~31 特殊组出现腕部翻转临界切换导致 10017 axis=6 撞停
++# （11:54 挂31号钩: J5 -83.8 -> +83.8 后走原轨迹，随后轴6报警）。
++# 特殊组把 J5 < -75° 的真翻转支直接拦截，不做等价翻转重算；其它钩号阈值不变。
++IK_FLIP_SPECIAL_HOOKS = (26, 27, 28, 29, 30, 31)
++IK_FLIP_SPECIAL_REJECT_J5 = -75.0
 +
 +# 异常抬肩/背向逆解分支保护（防 17:54 由 J1=-97° 种子解出 J1=-90°、J2=+84.2° 越肩反够导致 10017）：
 +# 全天 1800 次逆解中，仅 17:54:43 那 1 条满足 J2>72° 或 |J1-atan2(y,x)|>95°，正常前向支零误伤。
@@ -2912,7 +2931,7 @@ index a246952..a528350 100644
      def __init__(self,st_host,n_port):
          threading.Thread.__init__(self, name="SCARAConnect")
          self.lock = threading.Lock()
-@@ -51,6 +88,12 @@ class SCARAConnect(threading.Thread):
+@@ -51,6 +93,12 @@ class SCARAConnect(threading.Thread):
          self.recvTag = 1
          self.rTime = 1
          self.connected = False          # 与控制器是否已建立连接（robot.py 启动前会等待）
@@ -2925,7 +2944,7 @@ index a246952..a528350 100644
      # 主线程，接收解析
      def run(self):
          # 启动发送线程
-@@ -146,6 +189,7 @@ class SCARAConnect(threading.Thread):
+@@ -146,6 +194,7 @@ class SCARAConnect(threading.Thread):
              if not parts or parts[0] != prefix:
                  continue                      # 上一条指令的残留回包
              if len(parts) >= 2 and parts[1] == 'OK':
@@ -2933,7 +2952,7 @@ index a246952..a528350 100644
                  return True, 0, ''
              if len(parts) >= 2 and parts[1] == 'Fail':
                  code = -1
-@@ -158,6 +202,9 @@ class SCARAConnect(threading.Thread):
+@@ -158,6 +207,9 @@ class SCARAConnect(threading.Thread):
                  if len(parts) >= 4:
                      explain = parts[3]
                  config.log.logger.info('{} fail: code={} explain={}'.format(prefix, code, explain))
@@ -2943,7 +2962,7 @@ index a246952..a528350 100644
                  return False, code, explain
          return False, -1, 'timeout'
  
-@@ -189,17 +236,29 @@ class SCARAConnect(threading.Thread):
+@@ -189,17 +241,29 @@ class SCARAConnect(threading.Thread):
              self.rTimeErr += 1
              return None
          text = data.decode('utf-8', 'ignore').strip()
@@ -2977,7 +2996,7 @@ index a246952..a528350 100644
          
      # 发送线程
      def Sender(self):
-@@ -212,7 +271,11 @@ class SCARAConnect(threading.Thread):
+@@ -212,7 +276,11 @@ class SCARAConnect(threading.Thread):
                      self.state.wait()
              try:
                  msg = self.squeue.get()
@@ -2990,7 +3009,7 @@ index a246952..a528350 100644
                  self.sck.send(msg)#发送数据
                  # 限流               
                  time.sleep(0.1)   
-@@ -347,6 +410,14 @@ class SCARAConnect(threading.Thread):
+@@ -347,6 +415,14 @@ class SCARAConnect(threading.Thread):
          if not st:
              # 字段不足时退回旧判定
              return self.ReadRobotState1Legacy()
@@ -3005,7 +3024,7 @@ index a246952..a528350 100644
          if st['moving'] == 0 and st['blend'] == 1:
              if st['inpos'] != 1:
                  config.log.logger.info('ReadRobotState1: moving=0 blend=1 inpos=0（按到位处理）')
-@@ -364,10 +435,24 @@ class SCARAConnect(threading.Thread):
+@@ -364,10 +440,24 @@ class SCARAConnect(threading.Thread):
              try:
                  # wait Response config.r_time
                  data = self.rqueueRewriteDataList.get(timeout=self.rTime)
@@ -3032,7 +3051,7 @@ index a246952..a528350 100644
                      config.log.logger.info('recv data:{}'.format(data))
                      return False
              except Exception as e:
-@@ -424,8 +509,32 @@ class SCARAConnect(threading.Thread):
+@@ -424,8 +514,32 @@ class SCARAConnect(threading.Thread):
          速度超限自动降速：控制器返回 40082 out of max velocity limit 时，
          按 0.7 比例逐级下调重试，并把最终可用值记到 config.<limit_key>。
      """
@@ -3065,7 +3084,7 @@ index a246952..a528350 100644
          for _ in range(7):
              ok, code, explain = self._cmd(build(cand), prefix)
              if ok:
-@@ -437,6 +546,13 @@ class SCARAConnect(threading.Thread):
+@@ -437,6 +551,13 @@ class SCARAConnect(threading.Thread):
                      except Exception:
                          pass
                  return True
@@ -3079,7 +3098,7 @@ index a246952..a528350 100644
              if code == 40082 and cand > floor:
                  cand = max(floor, round(cand * 0.7, 1))
                  config.log.logger.info('WayPoint 40082，速度降到 %.1f 重试' % cand)
-@@ -444,9 +560,65 @@ class SCARAConnect(threading.Thread):
+@@ -444,9 +565,65 @@ class SCARAConnect(threading.Thread):
              return False
          return False
          
@@ -3145,7 +3164,7 @@ index a246952..a528350 100644
          msg ="GetInverseKin,0,"
          msg += str(link['pos'])
          msg += ","
-@@ -462,18 +634,91 @@ class SCARAConnect(threading.Thread):
+@@ -462,18 +639,94 @@ class SCARAConnect(threading.Thread):
                      a = data.split(',')
                      b = a[2:-1]
                      c = [float(num) for num in b]
@@ -3171,9 +3190,12 @@ index a246952..a528350 100644
 +                    # 腕部翻转拦截：J5<0 时用等价正常支关节初值重算一次，正常支零改动
 +                    if IK_AVOID_WRIST_FLIP and len(c) >= 6 and c[4] < IK_FLIP_DEEP_J5:
 +                        # 大角度翻转直接拦截，不翻到接近限位的正常支（防 10017 轴限位违反）
-+                        if c[4] < IK_FLIP_REJECT_J5:
-+                            msgf = '大角度腕部翻转直接拦截: target={} 原解J5={:.1f}° (<{:.1f}°)，翻到正常支会接近轴限位触发10017'.format(
-+                                link['pos'], c[4], IK_FLIP_REJECT_J5)
++                        # 26~31 特殊组：临界翻转支(J5 < -75°)也直接拦截，避免翻到正常支后在 31 号钩撞停
++                        _special_hook = getattr(self, 'active_hook_id', None) in IK_FLIP_SPECIAL_HOOKS
++                        _reject_j5 = IK_FLIP_SPECIAL_REJECT_J5 if _special_hook else IK_FLIP_REJECT_J5
++                        if c[4] < _reject_j5:
++                            msgf = '{}腕部翻转直接拦截: target={} 原解J5={:.1f}° (<{:.1f}°)，不做等价翻转重算(防10017轴限位/撞停)'.format(
++                                '26~31特殊组' if _special_hook else '大角度', link['pos'], c[4], _reject_j5)
 +                            config.log.logger.info('!!! ' + msgf)
 +                            if IK_FLIP_FALLBACK == 'fault':
 +                                self.last_ik_fail = {'code': 20031, 'explain': msgf, 'target': str(link['pos'])}

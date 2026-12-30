@@ -749,6 +749,11 @@ class SingleAction(threading.Thread):
                 
    # 连贯动作的世界转关节
         if link['typeID'] == 19:
+            # 让 ScaraDriver 知道当前挂纱钩号：26~31 特殊组腕部翻转临界切换直接拦截
+            try:
+                self.scara.active_hook_id = useHook[number_3] if (number_3 < len(useHook)) else None
+            except Exception:
+                self.scara.active_hook_id = None
             link['pos1'] = config.currentaxle
             if self.scara.WayPointEx3(link):
                 link['State'] = False
@@ -1467,6 +1472,11 @@ class SingleAction(threading.Thread):
                                     break
 
                     useHook = result[2]
+                    # 挂纱任务开始即把钩号表传给 ScaraDriver（供 26~31 特殊组腕部翻转拦截判定）
+                    try:
+                        self.scara.active_use_hook = list(useHook)
+                    except Exception:
+                        pass
                     #hookLoc = code.getFirstLocation(result[1],result[2])                    
                     #for i in result[3]:
                     #    useHook.append((i-1)%6)
