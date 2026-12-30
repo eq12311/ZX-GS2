@@ -129,6 +129,10 @@ HOOK_START_Z_BASE = {
 HOOK_START_Z_TOL = 28.0
 HOOK_VISION_SHIFT_MM = 20.0
 HOOK_APPROACH_SHIFT_X = -55.0   # 过渡点 gua_long 的 X 平移 mm（原代码 gua_long[0] -= 55，保持原值）
+# 2026-12-30 现场：上钩挂纱时夹爪离大圆机内圈太近，上钩过渡点沿挂钩方向再向里移 2cm。
+# 只作用于上钩(level)的 gua_long：沿工具 x 轴(=hook_long→hook_short)前进 20mm，t2_long 同步减 20mm，
+# 保证 tilt_approach_pose 的虚拟夹持点仍是原 hook_long；下钩、gua_short、姿态、插入深度均不变。
+UPPER_HOOK_APPROACH_INWARD_MM = 20.0
 # 托盘取纱顺序（按图像排方向）：最下面一排优先 → 中间排 → 最上面一排；同排内从左到右。
 # 托盘识别姿态 u=-90,v=90,w=0 下，图像向下(y_px+) 对应世界 Y−、图像向右(x_px+) 对应世界 X+。
 TRAY_ROW_Y_TOL = 60.0
@@ -481,6 +485,23 @@ class SingleAction(threading.Thread):
         n = n / np.linalg.norm(n)
         K = np.array([[0.0, -n[2], n[1]], [n[2], 0.0, -n[0]], [-n[1], n[0], 0.0]])
         return np.eye(3) + math.sin(theta) * K + (1.0 - math.cos(theta)) * (K @ K)
+
+    def adjust_upper_hook_approach(self, gua_long, t2_long, grab_euler, is_lower_hook):
+        """上钩挂纱前过渡点沿挂钩方向内移 UPPER_HOOK_APPROACH_INWARD_MM（远离大圆机内圈）。
+        仅上钩(level)生效；下钩(slanting)原样返回。
+        gua_long 沿工具 x 轴（R[:,0]，即 hook_long->hook_short 方向）前移 20mm，
+        t2_long 的 x 同步减 20mm，使 gua_long + R*t2_long 仍等于原 hook_long（倾转保护夹持点不变）。
+        返回 (new_gua_long, new_t2_long, delta_world)。"""
+        gua_long = np.array(gua_long, dtype=float)
+        t2_long = np.array(t2_long, dtype=float)
+        if is_lower_hook:
+            return gua_long, t2_long, np.zeros(3)
+        R = self.cal.rotation_matrix(grab_euler)
+        dx = np.array(R[:, 0], dtype=float)
+        delta = UPPER_HOOK_APPROACH_INWARD_MM * dx
+        new_gua_long = gua_long + delta
+        new_t2_long = t2_long - np.array([UPPER_HOOK_APPROACH_INWARD_MM, 0.0, 0.0])
+        return new_gua_long, new_t2_long, delta
 
     def tilt_approach_pose(self, gua_long, gua_short, grab_euler, t2_long):
         """B(倾转版): 过渡点法兰 gua_long 在原挂纱姿态 grab_euler 下腕心超出可达范围时(控制器会 GetInverseKin Fail 20031),
@@ -1987,9 +2008,22 @@ class SingleAction(threading.Thread):
                                 else:
                                     self.clamp_T2 = np.array([342.37762647, 10.5084193 , 115.37275631]) #上钩短端偏移(未改)
                                 gua_short = self.cal.GetThePinchPoint(hook_short,grab_euler,self.clamp_T2)
-                                
+
+                            # 2026-12-30 现场：上钩挂纱时夹爪离大圆机内圈太近，过渡点沿挂钩方向再向里移 2cm。
+                            # 仅上钩(level)：gua_long 沿 hook_long->hook_short 前移20mm，t2_long 同步前移，夹持点不变；
+                            # 下钩(slanting)与 gua_short/姿态/插入深度均不变。
+                            _is_lower_hook = self.bottomHooks[number_3*3+2] != 0
+                            _old_gl = np.array(gua_long, dtype=float).copy()
+                            gua_long, t2_long, _upper_delta = self.adjust_upper_hook_approach(
+                                gua_long, t2_long, grab_euler, _is_lower_hook)
+                            if not _is_lower_hook:
+                                config.log.logger.info(
+                                    "上钩过渡点向挂钩方向内移{:.1f}mm: gua_long {} -> {} (delta={})".format(
+                                        UPPER_HOOK_APPROACH_INWARD_MM, np.round(_old_gl, 2).tolist(),
+                                        np.round(gua_long, 2).tolist(), np.round(_upper_delta, 2).tolist()))
+
                             # 挂钩插入深度修正：只改最终挂点 gua_short（沿 hook_long->hook_short 方向）
-                            hook_kind = 'slanting' if self.bottomHooks[number_3*3+2] != 0 else 'level'
+                            hook_kind = 'slanting' if _is_lower_hook else 'level'
                             gua_short, insert_info = self.hook_insert_target(
                                 hook_long, hook_short, gua_short, hook_kind,
                                 hook_id=useHook[number_3] if number_3 < len(useHook) else None)

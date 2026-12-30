@@ -1885,6 +1885,59 @@ finally:
     except Exception:
         pass
 
+print('\n=========== X11: 上钩过渡点沿挂钩方向内移2cm（远离大圆机内圈，下钩不变） ===========')
+check('ActionSingle 定义 UPPER_HOOK_APPROACH_INWARD_MM = 20.0',
+      getattr(ActionSingle, 'UPPER_HOOK_APPROACH_INWARD_MM', None) == 20.0,
+      getattr(ActionSingle, 'UPPER_HOOK_APPROACH_INWARD_MM', None))
+sa_u2 = make_sa(ActionSingle.SingleAction)
+_d = np.array([0.998, 0.05, -0.03], dtype=float); _d = _d / np.linalg.norm(_d)
+_hl = np.array([-444.0, -244.0, 1266.0], dtype=float)
+_hs = _hl + 165.0 * _d
+_v = math.atan2(-_d[2], math.hypot(_d[0], _d[1])) / math.pi * 180
+_w = math.atan2(_d[1], _d[0]) / math.pi * 180
+_ge = {'u': 0, 'v': _v, 'w': _w}
+_R = sa_u2.cal.rotation_matrix(_ge)
+check('测试姿态工具x轴 R[:,0] 与 hook_long->hook_short 方向一致',
+      np.allclose(_R[:, 0], _d, atol=1e-9), np.round(_R[:, 0] - _d, 9).tolist())
+_t2l = np.array([342.37762647, 10.5084193, 115.37275631])
+_t2s_norm = np.array([312.37762647, 10.5084193, 115.37275631])
+_t2s_spec = np.array([342.37762647, 10.5084193, 115.37275631])
+_gl_old = sa_u2.cal.GetThePinchPoint(_hl, _ge, _t2l)
+_gs_norm = sa_u2.cal.GetThePinchPoint(_hs, _ge, _t2s_norm)
+_gs_spec = sa_u2.cal.GetThePinchPoint(_hs, _ge, _t2s_spec)
+_gl_new, _t2l_new, _delta = sa_u2.adjust_upper_hook_approach(_gl_old, _t2l, _ge, False)
+check('上钩: gua_long 内移量 |delta|=20.000mm 且方向严格沿挂钩方向 d',
+      abs(np.linalg.norm(_delta) - 20.0) < 1e-9 and np.allclose(_delta / 20.0, _d, atol=1e-9),
+      np.round(_delta, 6).tolist())
+check('上钩: gua_long + R*t2_long 仍等于原 hook_long（倾转保护夹持点不变）',
+      np.allclose(_gl_new + _R @ _t2l_new, _hl, atol=1e-9),
+      np.round(_gl_new + _R @ _t2l_new - _hl, 9).tolist())
+check('普通上钩(短端312.377) 过渡点到挂点直线段由195.000mm缩短为175.000mm（挂点未动）',
+      abs(np.linalg.norm(_gs_norm - _gl_old) - 195.0) < 1e-6
+      and abs(np.linalg.norm(_gs_norm - _gl_new) - 175.0) < 1e-6,
+      (float(np.linalg.norm(_gs_norm - _gl_old)), float(np.linalg.norm(_gs_norm - _gl_new))))
+check('26~31上钩(短端342.377) 过渡点到挂点直线段由165.000mm缩短为145.000mm（挂点未动）',
+      abs(np.linalg.norm(_gs_spec - _gl_old) - 165.0) < 1e-6
+      and abs(np.linalg.norm(_gs_spec - _gl_new) - 145.0) < 1e-6,
+      (float(np.linalg.norm(_gs_spec - _gl_old)), float(np.linalg.norm(_gs_spec - _gl_new))))
+_gl_low, _t2_low, _delta_low = sa_u2.adjust_upper_hook_approach(_gl_old, _t2l, _ge, True)
+check('下钩(is_lower=True): gua_long/t2_long 逐位不变、delta=0（下钩不受影响）',
+      np.array_equal(_gl_low, _gl_old) and np.array_equal(_t2_low, _t2l)
+      and np.array_equal(_delta_low, np.zeros(3)))
+_as11 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('主挂纱路径: 在 gua_short 计算后、hook_insert_target 前调用 adjust_upper_hook_approach，并用 _is_lower_hook 决定 hook_kind',
+      'def adjust_upper_hook_approach' in _as11
+      and '_is_lower_hook = self.bottomHooks[number_3*3+2] != 0' in _as11
+      and 'gua_long, t2_long, _upper_delta = self.adjust_upper_hook_approach(' in _as11
+      and "hook_kind = 'slanting' if _is_lower_hook else 'level'" in _as11)
+_i_gs = _as11.index('gua_short = self.cal.GetThePinchPoint(hook_short,grab_euler,self.clamp_T2)')
+_i_call = _as11.index('gua_long, t2_long, _upper_delta = self.adjust_upper_hook_approach(')
+_i_ins = _as11.index('gua_short, insert_info = self.hook_insert_target(')
+check('调用顺序: gua_short 计算 -> 上钩内移 -> hook_insert_target（挂点/插入深度不被内移影响）',
+      _i_gs < _i_call < _i_ins, (_i_gs, _i_call, _i_ins))
+check('日志会打印上钩过渡点内移量（现场可核对）',
+      '上钩过渡点向挂钩方向内移{:.1f}mm' in _as11)
+
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
 print('共 %d 项, 通过 %d, 失败 %d' % (len(results), len(results) - len(fails), len(fails)))
