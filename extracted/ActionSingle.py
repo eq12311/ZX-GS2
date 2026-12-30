@@ -798,26 +798,61 @@ class SingleAction(threading.Thread):
             self.links = []
             config.log.logger.info("上一任务因运动故障中止: 跳过自动回零, 保持当前位姿等待人工处理; 当前位姿=" + str(self._pose_dict_from_current()))
             return self._pose_dict_from_current()
-        # 重启后：先读控制器状态；仍报警/掉使能则禁止自动运动并锁存
+        # 重启后先读控制器状态，分三种情况：
+        #  1) error!=0：控制器报警 → 禁止自动运动并锁存，等人工复位报警后重启；
+        #  2) error==0 且 enable==0：控制器无报警但未使能（工控机开机/程序重启后的正常状态）
+        #     → 自动发送 GrpEnable 使能并回读确认，成功则清除锁存继续自动回零（无人值守开机自启）；
+        #  3) error==0 且 enable==1：已使能，直接继续回零。
         try:
             st = self.scara.readRobotStateEx()
         except Exception:
             st = None
-        if st is not None and (st.get('error', 0) != 0 or st.get('enable', 0) == 0):
+        if st is not None and st.get('error', 0) != 0:
             self.fault_latched = True
             self._write_fault_latch(st.get('errcode', -1), 'startup_controller_fault')
             self.last_motion_fault = {'code': st.get('errcode', -1),
-                                      'explain': '启动前控制器报警/掉使能，禁止自动回零，请在控制器复位报警后重启程序',
+                                      'explain': '启动前控制器报警，禁止自动回零，请在控制器复位报警后重启程序',
                                       'stage': 'robotInit'}
             self.motion_fault = None
             self.links = []
             config.log.logger.info("!!! 启动前控制器报警 error={} errcode={} enable={}: 跳过回零".format(
                 st.get('error'), st.get('errcode'), st.get('enable')))
             return self._pose_dict_from_current()
-        # 报警已解除 → 自动清除故障标记，直接正常回零（无需人工删文件）
+        if st is not None and st.get('enable', 0) == 0:
+            config.log.logger.info("启动时控制器无报警但未使能(error={} errcode={} enable=0): 自动发送 GrpEnable 使能...".format(
+                st.get('error', 0), st.get('errcode', 0)))
+            _enabled = False
+            try:
+                _enabled = bool(self.scara.GrpEnable())
+            except Exception as e:
+                config.log.logger.info("启动自动使能 GrpEnable 异常: {}".format(str(e)))
+            try:
+                st2 = self.scara.readRobotStateEx()
+            except Exception:
+                st2 = None
+            if st2 is not None:
+                config.log.logger.info("自动使能后控制器状态: error={} errcode={} enable={}".format(
+                    st2.get('error'), st2.get('errcode'), st2.get('enable')))
+            if (not _enabled) or st2 is None or st2.get('error', 0) != 0 or st2.get('enable', 0) == 0:
+                self.fault_latched = True
+                _code = st2.get('errcode', -1) if st2 is not None else st.get('errcode', -1)
+                self._write_fault_latch(_code, 'startup_controller_not_enabled')
+                self.last_motion_fault = {'code': _code,
+                                          'explain': '启动时控制器无报警但自动使能失败(enable=0)，禁止自动回零；请检查急停/使能回路后重启程序',
+                                          'stage': 'robotInit'}
+                self.motion_fault = None
+                self.links = []
+                config.log.logger.info("!!! 启动自动使能失败: GrpEnable={} 状态 error={} errcode={} enable={} -> 跳过回零".format(
+                    _enabled, st2.get('error') if st2 is not None else None,
+                    st2.get('errcode') if st2 is not None else None,
+                    st2.get('enable') if st2 is not None else None))
+                return self._pose_dict_from_current()
+            self.last_motion_fault = None
+            config.log.logger.info("启动自动使能成功 enable=1，继续自动回零")
+        # 报警已解除/已自动使能 → 自动清除故障标记，直接正常回零（无需人工删文件）
         if self._read_fault_latch():
             self._clear_fault_latch()
-            config.log.logger.info('控制器报警已解除，自动清除故障锁存标记，执行安全回零')
+            config.log.logger.info('控制器无报警且已使能，自动清除故障锁存标记，执行安全回零')
         try:
             return self._robotInit_impl()
         except MotionFault as mf:

@@ -11,6 +11,7 @@
   - `upperConnectVisual.py`（视觉通信超时撞车修复版）
   - `ScaraDriver.py`（含逆解/控制器报警保护）
   - `upperConnectROS.py`、`robot.py`（故障状态上报 RCS、锁定 Error 禁止小车前进；robot.py 仅加载 ActionSingle.py）
+  - `autostart/`：工控机开机自启模板 `guasharobot.service`（systemd）与 `start_guasharobot.sh`（加载 ROS 环境、无 master 时拉起 roscore、运行唯一 robot.py）；安装方法见说明第 61 节
 - `vision/`：挂纱视觉节点程序源码（解压自现场 `src.zip`，含 `VisulGS.py`、`UpperHook*.py`、`HookGeometry.py`、`HookFailureCapture.py` 等当前源码；历史版本 zip、`.vscode` 已移出仓库，`logs/` 日志与 `__pycache__` 未入库。注意 `vision/upperConnectVisual.py` 为压缩包内附带副本，机器人通信模块请用 `deploy/upperConnectVisual.py`）。
 - `挂纱动作说明.md`：挂纱动作原理与历次现场问题调整记录（第 0~59 节），调动作前先看对应章节。
 - `test_ik_fault.py`：离线桩测试脚本（不连真机，验证逆解保护、过渡点倾转、插入深度、退钩下探、钩号偏移等）。
@@ -33,7 +34,7 @@
 
 | 文件 | SHA256 前 16 位 | 说明 |
 |---|---|---|
-| `ActionSingle.py` | `c40046c77778f4b5` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）**；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）**；**现场实际加载（2026-12-29 起 robot.py 只导入并实例化本文件）**；**2026-12-29 18:00 现场改坐标：8 处 clamp_T2 的 Y 0.5084193→10.5084193（+10mm，X/Z 不变）** |
+| `ActionSingle.py` | `1a434c233beafe64` | 下钩 bias −40；上钩退钩低位后退；逆解/报警 MotionFault 保护；robotInit 记录故障；取消可中断回零；13处等到位+20018瞬态重试；PLACE_FIXED 按现场表；下排优先顺序；取纱看纱动作轨迹恢复原版；**2026-12-29 重新标定：6 组 CALIB_SETS 的 camera_T/rotation 更新（1229.zip）**；**夹爪串口连续失败→MotionFault(20032) 停机（serialdemo comm_fault）**；**现场实际加载（2026-12-29 起 robot.py 只导入并实例化本文件）**；**2026-12-29 18:00 现场改坐标：8 处 clamp_T2 的 Y 0.5084193→10.5084193（+10mm，X/Z 不变）**；**2026-12-30 开机自动使能：error=0/errcode=0/enable=0 时自动 GrpEnable 并回读 enable=1 后清除锁存继续回零** |
 | `ScaraDriver.py` | `45a00866454aa059` | 报警10017/20018识别；J5<0 腕部翻转拦截；轮询日志限流；WayPoint2 20018 等到位瞬态重试 |
 | `serialdemo.py` | `2b404b17bf038360` | 夹爪串口通信保护：连续3次事务失败自动 close+按VID/PID重开 FT232R 串口（清 EPIPE stall），达上限锁存 comm_fault(code=20032) 由 ActionSingle 上报 MotionFault；serialdemo 进程内单例（两个 SingleAction 共用同一句柄）；夹爪使能 k1/k2 清缓冲+单发+精确读8字节校验 |
 | `upperConnectROS.py` | `52ddc7064bb935df` | 新增 report_fault：失败时 ret_code=故障码、arm_status=2、act_status=2(未完成)、锁定 Error、发布 /robot_alarm |

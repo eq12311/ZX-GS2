@@ -1,0 +1,19 @@
+[Unit]
+Description=AMR guasharobot (ZX-GS2, ActionSingle.py) auto-start
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jyagv
+Group=jyagv
+WorkingDirectory=/home/jyagv/jyznrobot_ws/src/amr_robot/src
+Environment=HOME=/home/jyagv
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash /home/jyagv/jyznrobot_ws/src/amr_robot/src/autostart/start_guasharobot.sh
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -1765,6 +1765,126 @@ if os.path.exists(_dep_as):
 else:
     check('deploy/ActionSingle.py 存在', False, _dep_as)
 
+print('\n=========== X10: 开机/重启无报警但未使能 → 自动 GrpEnable 使能后自动回零（ActionSingle.py） ===========')
+_old_latch_path = ActionSingle.FAULT_LATCH_FILE
+_tmp_as_latch = os.path.join(tempfile.gettempdir(), 'test_fault_latched_autostart')
+ActionSingle.FAULT_LATCH_FILE = _tmp_as_latch
+
+class _AutoEnableScara:
+    def __init__(self, states, enable_result=True, raise_exc=False):
+        self.states = list(states)
+        self.enable_result = enable_result
+        self.raise_exc = raise_exc
+        self.enable_calls = 0
+        self.reads = 0
+    def readRobotStateEx(self):
+        self.reads += 1
+        return self.states[min(self.reads - 1, len(self.states) - 1)]
+    def GrpEnable(self):
+        self.enable_calls += 1
+        if self.raise_exc:
+            raise RuntimeError('enable boom')
+        return self.enable_result
+
+try:
+    # 1) 开机 error=0 errcode=0 enable=0 → 自动 GrpEnable → enable=1 → 清旧锁存并继续自动回零
+    if os.path.exists(_tmp_as_latch): os.remove(_tmp_as_latch)
+    ActionSingle.SingleAction._write_fault_latch(0, 'startup_controller_fault')   # 模拟上次运行留下的 .fault_latched
+    sa_ae = make_sa(ActionSingle.SingleAction)
+    fake_ae = _AutoEnableScara([{'error': 0, 'errcode': 0, 'enable': 0}, {'error': 0, 'errcode': 0, 'enable': 1}], True)
+    sa_ae.scara = fake_ae
+    _called_ae = []
+    sa_ae._robotInit_impl = lambda: (_called_ae.append(1), {'vector300': [1, 2, 3], 'euler300': {}})[1]
+    sa_ae.last_motion_fault = {'code': -1, 'explain': 'stale'}
+    config.log.logger.lines.clear()
+    _out_ae = sa_ae.robotInit()
+    check('无报警 enable=0: 自动调用 GrpEnable 1 次并继续自动回零(_robotInit_impl 被调用)',
+          fake_ae.enable_calls == 1 and len(_called_ae) == 1 and _out_ae.get('vector300') == [1, 2, 3],
+          (fake_ae.enable_calls, len(_called_ae)))
+    check('自动使能成功: 旧 .fault_latched 已清除, fault_latched=False, last_motion_fault=None',
+          (not os.path.exists(_tmp_as_latch)) and sa_ae.fault_latched is False and sa_ae.last_motion_fault is None,
+          (os.path.exists(_tmp_as_latch), sa_ae.fault_latched, sa_ae.last_motion_fault))
+    check('日志包含 自动发送 GrpEnable / 自动使能成功 / 自动清除故障锁存',
+          any('自动发送 GrpEnable 使能' in x for x in config.log.logger.lines)
+          and any('启动自动使能成功 enable=1' in x for x in config.log.logger.lines)
+          and any('自动清除故障锁存标记' in x for x in config.log.logger.lines))
+
+    # 2) 无报警 enable=0 但 GrpEnable 失败(仍 enable=0) → 不运动，锁存并跳过回零
+    if os.path.exists(_tmp_as_latch): os.remove(_tmp_as_latch)
+    sa_af = make_sa(ActionSingle.SingleAction)
+    fake_af = _AutoEnableScara([{'error': 0, 'errcode': 0, 'enable': 0}], False)
+    sa_af.scara = fake_af
+    _called_af = []
+    sa_af._robotInit_impl = lambda: (_called_af.append(1), {'vector300': [0, 0, 0], 'euler300': {}})[1]
+    sa_af.robotInit()
+    _latch_txt = open(_tmp_as_latch, encoding='utf-8').read() if os.path.exists(_tmp_as_latch) else ''
+    check('自动使能失败(enable 仍为0): 尝试 GrpEnable 1 次、不进入回零、fault_latched=True、锁存 startup_controller_not_enabled',
+          fake_af.enable_calls == 1 and len(_called_af) == 0 and sa_af.fault_latched is True
+          and (sa_af.last_motion_fault or {}).get('stage') == 'robotInit'
+          and '自动使能失败' in (sa_af.last_motion_fault or {}).get('explain', '')
+          and 'stage=startup_controller_not_enabled' in _latch_txt,
+          (_called_af, sa_af.fault_latched, _latch_txt.strip(), sa_af.last_motion_fault))
+
+    # 3) 控制器报警 error!=0 且 enable=0 → 绝不自动使能，直接锁存跳过回零
+    if os.path.exists(_tmp_as_latch): os.remove(_tmp_as_latch)
+    sa_al = make_sa(ActionSingle.SingleAction)
+    fake_al = _AutoEnableScara([{'error': 1, 'errcode': 10017, 'enable': 0}], True)
+    sa_al.scara = fake_al
+    _called_al = []
+    sa_al._robotInit_impl = lambda: (_called_al.append(1), {'vector300': [0, 0, 0], 'euler300': {}})[1]
+    sa_al.robotInit()
+    _latch_txt = open(_tmp_as_latch, encoding='utf-8').read() if os.path.exists(_tmp_as_latch) else ''
+    check('报警 error=1 时: 不调用 GrpEnable、不回零、锁存 code=10017 stage=startup_controller_fault',
+          fake_al.enable_calls == 0 and len(_called_al) == 0 and sa_al.fault_latched is True
+          and (sa_al.last_motion_fault or {}).get('code') == 10017
+          and 'stage=startup_controller_fault' in _latch_txt,
+          (fake_al.enable_calls, _called_al, _latch_txt.strip()))
+
+    # 4) GrpEnable 抛异常 → 捕获不崩溃，锁存并跳过回零
+    if os.path.exists(_tmp_as_latch): os.remove(_tmp_as_latch)
+    sa_ax = make_sa(ActionSingle.SingleAction)
+    fake_ax = _AutoEnableScara([{'error': 0, 'errcode': 0, 'enable': 0}], True, raise_exc=True)
+    sa_ax.scara = fake_ax
+    _called_ax = []
+    sa_ax._robotInit_impl = lambda: (_called_ax.append(1), {'vector300': [0, 0, 0], 'euler300': {}})[1]
+    _exc_ok = True
+    try:
+        sa_ax.robotInit()
+    except Exception:
+        _exc_ok = False
+    check('GrpEnable 抛异常: 被捕获不崩溃、不回零、锁存故障',
+          _exc_ok and fake_ax.enable_calls == 1 and len(_called_ax) == 0 and sa_ax.fault_latched is True
+          and os.path.exists(_tmp_as_latch),
+          (_exc_ok, fake_ax.enable_calls, sa_ax.fault_latched))
+
+    # 5) 已使能 error=0 enable=1 → 不重复发 GrpEnable，直接回零
+    if os.path.exists(_tmp_as_latch): os.remove(_tmp_as_latch)
+    sa_ok = make_sa(ActionSingle.SingleAction)
+    fake_ok = _AutoEnableScara([{'error': 0, 'errcode': 0, 'enable': 1}], True)
+    sa_ok.scara = fake_ok
+    _called_ok = []
+    sa_ok._robotInit_impl = lambda: (_called_ok.append(1), {'vector300': [4, 5, 6], 'euler300': {}})[1]
+    _out_ok = sa_ok.robotInit()
+    check('已使能 enable=1: 不调用 GrpEnable、直接回零',
+          fake_ok.enable_calls == 0 and len(_called_ok) == 1 and _out_ok.get('vector300') == [4, 5, 6],
+          (fake_ok.enable_calls, len(_called_ok)))
+
+    # 6) 源码检查：robotInit 无报警未使能分支先 GrpEnable 再继续，且不把 enable=0 当报警锁存
+    _as10 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+    _ri = _as10[_as10.index('    def robotInit(self):'):_as10.index('    def _robotInit_impl(self):')]
+    check('robotInit 源码: 无报警 enable==0 分支调用 self.scara.GrpEnable() 并回读 readRobotStateEx 确认 enable==1 后才继续回零',
+          "if st is not None and st.get('enable', 0) == 0:" in _ri
+          and '_enabled = bool(self.scara.GrpEnable())' in _ri
+          and "st2.get('enable', 0) == 0" in _ri
+          and "启动自动使能成功 enable=1，继续自动回零" in _ri
+          and "startup_controller_not_enabled" in _ri)
+finally:
+    ActionSingle.FAULT_LATCH_FILE = _old_latch_path
+    try:
+        if os.path.exists(_tmp_as_latch): os.remove(_tmp_as_latch)
+    except Exception:
+        pass
+
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
 print('共 %d 项, 通过 %d, 失败 %d' % (len(results), len(results) - len(fails), len(fails)))
