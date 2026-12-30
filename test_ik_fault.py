@@ -1281,7 +1281,7 @@ check('ScaraDriver 无 no_flip 残留、无 IK_FLIP_TRIGGER_J5，真翻转阈值
       'no_flip' not in sc_t and 'IK_FLIP_TRIGGER_J5' not in sc_t
       and not hasattr(ScaraDriver, 'IK_FLIP_TRIGGER_J5')
       and ScaraDriver.IK_FLIP_J5_MIN == 0.0 and ScaraDriver.IK_FLIP_DEEP_J5 == -60.0
-      and 'if IK_AVOID_WRIST_FLIP and len(c) >= 6 and c[4] < IK_FLIP_DEEP_J5:' in sc_t
+      and 'if IK_AVOID_WRIST_FLIP and not _special_hook and len(c) >= 6 and c[4] < IK_FLIP_DEEP_J5:' in sc_t
       and ScaraDriver.IK_BRANCH_GUARD is True)
 
 # 语义1：浅角度 J5=-0.397° 不再触发翻转（原版会白转 J4/J6 180°）→ 只 1 次逆解、原解原样采用
@@ -1938,55 +1938,48 @@ check('调用顺序: gua_short 计算 -> 上钩内移 -> hook_insert_target（�
 check('日志会打印上钩过渡点内移量（现场可核对）',
       '上钩过渡点向挂钩方向内移{:.1f}mm' in _as11)
 
-print('\n=========== X12: 仅 26~31 特殊组腕部翻转临界切换直接拦截（防 10017 axis=6） ===========')
-check('ScaraDriver 定义 IK_FLIP_SPECIAL_HOOKS=(26..31) / IK_FLIP_SPECIAL_REJECT_J5=-75.0 / 原全局 -120 / -60 不变',
+print('\n=========== X12: 仅 26~31 特殊组完全跳过腕部切换（不重算、不拦截，沿用控制器原解） ===========')
+check('ScaraDriver 定义 IK_FLIP_SPECIAL_HOOKS=(26..31) / IK_FLIP_SKIP_SPECIAL_HOOKS=True / 原全局 -120 / -60 不变',
       ScaraDriver.IK_FLIP_SPECIAL_HOOKS == (26, 27, 28, 29, 30, 31)
-      and ScaraDriver.IK_FLIP_SPECIAL_REJECT_J5 == -75.0
+      and ScaraDriver.IK_FLIP_SKIP_SPECIAL_HOOKS is True
       and ScaraDriver.IK_FLIP_REJECT_J5 == -120.0
       and ScaraDriver.IK_FLIP_DEEP_J5 == -60.0,
-      (getattr(ScaraDriver, 'IK_FLIP_SPECIAL_HOOKS', None), getattr(ScaraDriver, 'IK_FLIP_SPECIAL_REJECT_J5', None)))
+      (getattr(ScaraDriver, 'IK_FLIP_SPECIAL_HOOKS', None), getattr(ScaraDriver, 'IK_FLIP_SKIP_SPECIAL_HOOKS', None)))
 
 def _wrist_case(hook_id, j5_orig, second_reply, pos='-403.397,-124.056,944,5,8,-50'):
     sc = FakeScara(fail_targets=set())
     sc.squeue = HookQueue(sc)
     sc.active_hook_id = hook_id
     seed = [-166.626, 11.930, 96.563, -189.437, 83.802, -62.771]
-    if second_reply is None:
-        replies = [('GetInverseKin,OK,-166.626,11.930,96.563,-9.437,{:.3f},-242.771,;'.format(j5_orig)).encode()]
-    else:
-        replies = [('GetInverseKin,OK,-166.626,11.930,96.563,-9.437,{:.3f},-242.771,;'.format(j5_orig)).encode(), second_reply]
+    orig = ('GetInverseKin,OK,-166.626,11.930,96.563,-9.437,{:.3f},-242.771,;'.format(j5_orig)).encode()
+    replies = [orig] if second_reply is None else [orig, second_reply]
     sc.ik_replies = replies
     link = {'pos': pos, 'pos1': seed}
     return sc, sc.WayPointEx3(link), link
 
 _normal_reply = b'GetInverseKin,OK,-166.626,11.930,96.563,-189.437,83.802,-62.771,;'
-# 1) 31号钩真实场景 J5=-83.8 (< -75) -> 直接拦截，不发第二次 GetInverseKin
+# 1) 31号钩真实场景 J5=-83.8 -> 完全跳过腕部切换，直接沿用原解，只发1次逆解
 sc31, ok31, link31 = _wrist_case(31, -83.8, _normal_reply)
-check('31号特殊组 J5=-83.8 -> 直接拦截返回False、只发1次逆解、last_ik_fail=20031 含“26~31特殊组腕部翻转直接拦截”',
-      ok31 is False and len(sc31.sent) == 1
-      and (sc31.last_ik_fail or {}).get('code') == 20031
-      and '26~31特殊组腕部翻转直接拦截' in (sc31.last_ik_fail or {}).get('explain', ''),
-      (ok31, len(sc31.sent), sc31.last_ik_fail))
-# 2) 26~31 全部拦截
+check('31号特殊组 J5=-83.8 -> 不拦截不重算，沿用控制器原解(J5=-83.8)、只发1次逆解、last_ik_fail=None',
+      ok31 is True and len(sc31.sent) == 1 and abs(link31['pos1'][4] - (-83.8)) < 1e-9
+      and sc31.last_ik_fail is None,
+      (ok31, len(sc31.sent), link31['pos1'], sc31.last_ik_fail))
+# 2) 26~31 全部跳过（含大角度 -129.8 也不拦截不切换）
 for _h in ScaraDriver.IK_FLIP_SPECIAL_HOOKS:
-    _sc, _ok, _ = _wrist_case(_h, -83.8, _normal_reply)
-    check('%d号特殊组 J5=-83.8 直接拦截(不翻到正常支)' % _h,
-          _ok is False and len(_sc.sent) == 1 and (_sc.last_ik_fail or {}).get('code') == 20031)
+    for _j5 in (-83.8, -129.8):
+        _sc, _ok, _link = _wrist_case(_h, _j5, _normal_reply)
+        check('%d号特殊组 J5=%.1f 完全跳过腕部切换(沿用原解、不拦截)' % (_h, _j5),
+              _ok is True and len(_sc.sent) == 1 and abs(_link['pos1'][4] - _j5) < 1e-9 and _sc.last_ik_fail is None)
 # 3) 非特殊组 J5=-83.8 仍走等价正常支重算（零影响）
 sc20, ok20, link20 = _wrist_case(20, -83.8, _normal_reply)
 check('非特殊组(20号) J5=-83.8 仍按原逻辑重算正常支(J5=+83.8)成功，不受影响',
       ok20 is True and len(sc20.sent) == 2 and abs(link20['pos1'][4] - 83.802) < 1e-9,
       (ok20, len(sc20.sent), link20['pos1']))
-# 4) 特殊组浅角度 J5=-50 (>-60) 根本不进入翻转块，仍正常放行
-sc30s, ok30s, _ = _wrist_case(30, -50.0, _normal_reply)
-check('特殊组浅角度 J5=-50.0 不进入翻转拦截块，直接放行(不误杀)',
-      ok30s is True and len(sc30s.sent) == 1 and sc30s.last_ik_fail is None)
-# 5) 特殊组 J5=-119.9（< -75）比全局 -120 更严格，也被拦截；J5=-74.9 走重算
-sc30b, ok30b, _ = _wrist_case(30, -119.9, _normal_reply)
-check('特殊组 J5=-119.9 被 -75 阈值拦截（比全局 -120 更严格）', ok30b is False and len(sc30b.sent) == 1)
-sc30c, ok30c, link30c = _wrist_case(30, -74.9, _normal_reply)
-check('特殊组 J5=-74.9 仍走重算正常支（阈值边界）', ok30c is True and len(sc30c.sent) == 2)
-# 6) ActionSingle 源码：typeID 19 前同步 active_hook_id，useHook 计算后保存 active_use_hook
+# 4) 非特殊组大角度 J5=-129.8 仍直接拦截 20031（零影响）
+sc21, ok21, _ = _wrist_case(21, -129.8, _normal_reply)
+check('非特殊组(21号) J5=-129.8 仍大角度直接拦截返回False',
+      ok21 is False and len(sc21.sent) == 1 and (sc21.last_ik_fail or {}).get('code') == 20031)
+# 5) ActionSingle 源码：typeID 19 前同步 active_hook_id，useHook 计算后保存 active_use_hook
 _as12 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
 check('ActionSingle typeID==19 调用 WayPointEx3 前设置 scara.active_hook_id = useHook[number_3]',
       "self.scara.active_hook_id = useHook[number_3] if (number_3 < len(useHook)) else None" in _as12

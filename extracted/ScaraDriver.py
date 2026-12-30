@@ -52,9 +52,10 @@ IK_FLIP_DEEP_J5 = -60.0        # 原解 J5 < 此值（真翻转支）才触发�
 IK_FLIP_REJECT_J5 = -120.0      # 原解 J5 < 此值 → 直接拦截（不做翻转重算）
 # 2026-12-30 现场：仅 26~31 特殊组出现腕部翻转临界切换导致 10017 axis=6 撞停
 # （11:54 挂31号钩: J5 -83.8 -> +83.8 后走原轨迹，随后轴6报警）。
-# 特殊组把 J5 < -75° 的真翻转支直接拦截，不做等价翻转重算；其它钩号阈值不变。
+# 按现场要求：26~31 特殊组完全跳过腕部翻转处理（不重算纠正、不拦截停机），
+# 直接沿用控制器原解（回到 12-25 加该补救之前的行为）；其它钩号阈值与补救全部不变。
 IK_FLIP_SPECIAL_HOOKS = (26, 27, 28, 29, 30, 31)
-IK_FLIP_SPECIAL_REJECT_J5 = -75.0
+IK_FLIP_SKIP_SPECIAL_HOOKS = True
 
 # 异常抬肩/背向逆解分支保护（防 17:54 由 J1=-97° 种子解出 J1=-90°、J2=+84.2° 越肩反够导致 10017）：
 # 全天 1800 次逆解中，仅 17:54:43 那 1 条满足 J2>72° 或 |J1-atan2(y,x)|>95°，正常前向支零误伤。
@@ -659,14 +660,14 @@ class SCARAConnect(threading.Thread):
                             self.last_ik_fail = {'code': 20031, 'explain': msgf, 'target': str(link['pos'])}
                             return False
                     # 腕部翻转拦截：J5<0 时用等价正常支关节初值重算一次，正常支零改动
-                    if IK_AVOID_WRIST_FLIP and len(c) >= 6 and c[4] < IK_FLIP_DEEP_J5:
+                    # 26~31 特殊组：现场要求完全跳过腕部切换（不重算、不拦截），直接沿用控制器原解
+                    _special_hook = (IK_FLIP_SKIP_SPECIAL_HOOKS
+                                     and getattr(self, 'active_hook_id', None) in IK_FLIP_SPECIAL_HOOKS)
+                    if IK_AVOID_WRIST_FLIP and not _special_hook and len(c) >= 6 and c[4] < IK_FLIP_DEEP_J5:
                         # 大角度翻转直接拦截，不翻到接近限位的正常支（防 10017 轴限位违反）
-                        # 26~31 特殊组：临界翻转支(J5 < -75°)也直接拦截，避免翻到正常支后在 31 号钩撞停
-                        _special_hook = getattr(self, 'active_hook_id', None) in IK_FLIP_SPECIAL_HOOKS
-                        _reject_j5 = IK_FLIP_SPECIAL_REJECT_J5 if _special_hook else IK_FLIP_REJECT_J5
-                        if c[4] < _reject_j5:
-                            msgf = '{}腕部翻转直接拦截: target={} 原解J5={:.1f}° (<{:.1f}°)，不做等价翻转重算(防10017轴限位/撞停)'.format(
-                                '26~31特殊组' if _special_hook else '大角度', link['pos'], c[4], _reject_j5)
+                        if c[4] < IK_FLIP_REJECT_J5:
+                            msgf = '大角度腕部翻转直接拦截: target={} 原解J5={:.1f}° (<{:.1f}°)，翻到正常支会接近轴限位触发10017'.format(
+                                link['pos'], c[4], IK_FLIP_REJECT_J5)
                             config.log.logger.info('!!! ' + msgf)
                             if IK_FLIP_FALLBACK == 'fault':
                                 self.last_ik_fail = {'code': 20031, 'explain': msgf, 'target': str(link['pos'])}

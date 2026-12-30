@@ -2877,10 +2877,10 @@ index 428e96e..9e78dcd 100644
 +# 提供别名，避免启动时报 name 'SingleAction2' is not defined。
 +SingleAction2 = SingleAction
 diff --git a/ScaraDriver.py b/ScaraDriver.py
-index a246952..a7b9836 100644
+index a246952..7d15185 100644
 --- a/ScaraDriver.py
 +++ b/ScaraDriver.py
-@@ -24,8 +24,50 @@ import time
+@@ -24,8 +24,51 @@ import time
  import threading
  import serial
  
@@ -2912,9 +2912,10 @@ index a246952..a7b9836 100644
 +IK_FLIP_REJECT_J5 = -120.0      # 原解 J5 < 此值 → 直接拦截（不做翻转重算）
 +# 2026-12-30 现场：仅 26~31 特殊组出现腕部翻转临界切换导致 10017 axis=6 撞停
 +# （11:54 挂31号钩: J5 -83.8 -> +83.8 后走原轨迹，随后轴6报警）。
-+# 特殊组把 J5 < -75° 的真翻转支直接拦截，不做等价翻转重算；其它钩号阈值不变。
++# 按现场要求：26~31 特殊组完全跳过腕部翻转处理（不重算纠正、不拦截停机），
++# 直接沿用控制器原解（回到 12-25 加该补救之前的行为）；其它钩号阈值与补救全部不变。
 +IK_FLIP_SPECIAL_HOOKS = (26, 27, 28, 29, 30, 31)
-+IK_FLIP_SPECIAL_REJECT_J5 = -75.0
++IK_FLIP_SKIP_SPECIAL_HOOKS = True
 +
 +# 异常抬肩/背向逆解分支保护（防 17:54 由 J1=-97° 种子解出 J1=-90°、J2=+84.2° 越肩反够导致 10017）：
 +# 全天 1800 次逆解中，仅 17:54:43 那 1 条满足 J2>72° 或 |J1-atan2(y,x)|>95°，正常前向支零误伤。
@@ -2931,7 +2932,7 @@ index a246952..a7b9836 100644
      def __init__(self,st_host,n_port):
          threading.Thread.__init__(self, name="SCARAConnect")
          self.lock = threading.Lock()
-@@ -51,6 +93,12 @@ class SCARAConnect(threading.Thread):
+@@ -51,6 +94,12 @@ class SCARAConnect(threading.Thread):
          self.recvTag = 1
          self.rTime = 1
          self.connected = False          # 与控制器是否已建立连接（robot.py 启动前会等待）
@@ -2944,7 +2945,7 @@ index a246952..a7b9836 100644
      # 主线程，接收解析
      def run(self):
          # 启动发送线程
-@@ -146,6 +194,7 @@ class SCARAConnect(threading.Thread):
+@@ -146,6 +195,7 @@ class SCARAConnect(threading.Thread):
              if not parts or parts[0] != prefix:
                  continue                      # 上一条指令的残留回包
              if len(parts) >= 2 and parts[1] == 'OK':
@@ -2952,7 +2953,7 @@ index a246952..a7b9836 100644
                  return True, 0, ''
              if len(parts) >= 2 and parts[1] == 'Fail':
                  code = -1
-@@ -158,6 +207,9 @@ class SCARAConnect(threading.Thread):
+@@ -158,6 +208,9 @@ class SCARAConnect(threading.Thread):
                  if len(parts) >= 4:
                      explain = parts[3]
                  config.log.logger.info('{} fail: code={} explain={}'.format(prefix, code, explain))
@@ -2962,7 +2963,7 @@ index a246952..a7b9836 100644
                  return False, code, explain
          return False, -1, 'timeout'
  
-@@ -189,17 +241,29 @@ class SCARAConnect(threading.Thread):
+@@ -189,17 +242,29 @@ class SCARAConnect(threading.Thread):
              self.rTimeErr += 1
              return None
          text = data.decode('utf-8', 'ignore').strip()
@@ -2996,7 +2997,7 @@ index a246952..a7b9836 100644
          
      # 发送线程
      def Sender(self):
-@@ -212,7 +276,11 @@ class SCARAConnect(threading.Thread):
+@@ -212,7 +277,11 @@ class SCARAConnect(threading.Thread):
                      self.state.wait()
              try:
                  msg = self.squeue.get()
@@ -3009,7 +3010,7 @@ index a246952..a7b9836 100644
                  self.sck.send(msg)#发送数据
                  # 限流               
                  time.sleep(0.1)   
-@@ -347,6 +415,14 @@ class SCARAConnect(threading.Thread):
+@@ -347,6 +416,14 @@ class SCARAConnect(threading.Thread):
          if not st:
              # 字段不足时退回旧判定
              return self.ReadRobotState1Legacy()
@@ -3024,7 +3025,7 @@ index a246952..a7b9836 100644
          if st['moving'] == 0 and st['blend'] == 1:
              if st['inpos'] != 1:
                  config.log.logger.info('ReadRobotState1: moving=0 blend=1 inpos=0（按到位处理）')
-@@ -364,10 +440,24 @@ class SCARAConnect(threading.Thread):
+@@ -364,10 +441,24 @@ class SCARAConnect(threading.Thread):
              try:
                  # wait Response config.r_time
                  data = self.rqueueRewriteDataList.get(timeout=self.rTime)
@@ -3051,7 +3052,7 @@ index a246952..a7b9836 100644
                      config.log.logger.info('recv data:{}'.format(data))
                      return False
              except Exception as e:
-@@ -424,8 +514,32 @@ class SCARAConnect(threading.Thread):
+@@ -424,8 +515,32 @@ class SCARAConnect(threading.Thread):
          速度超限自动降速：控制器返回 40082 out of max velocity limit 时，
          按 0.7 比例逐级下调重试，并把最终可用值记到 config.<limit_key>。
      """
@@ -3084,7 +3085,7 @@ index a246952..a7b9836 100644
          for _ in range(7):
              ok, code, explain = self._cmd(build(cand), prefix)
              if ok:
-@@ -437,6 +551,13 @@ class SCARAConnect(threading.Thread):
+@@ -437,6 +552,13 @@ class SCARAConnect(threading.Thread):
                      except Exception:
                          pass
                  return True
@@ -3098,7 +3099,7 @@ index a246952..a7b9836 100644
              if code == 40082 and cand > floor:
                  cand = max(floor, round(cand * 0.7, 1))
                  config.log.logger.info('WayPoint 40082，速度降到 %.1f 重试' % cand)
-@@ -444,9 +565,65 @@ class SCARAConnect(threading.Thread):
+@@ -444,9 +566,65 @@ class SCARAConnect(threading.Thread):
              return False
          return False
          
@@ -3164,7 +3165,7 @@ index a246952..a7b9836 100644
          msg ="GetInverseKin,0,"
          msg += str(link['pos'])
          msg += ","
-@@ -462,18 +639,94 @@ class SCARAConnect(threading.Thread):
+@@ -462,18 +640,94 @@ class SCARAConnect(threading.Thread):
                      a = data.split(',')
                      b = a[2:-1]
                      c = [float(num) for num in b]
@@ -3188,14 +3189,14 @@ index a246952..a7b9836 100644
 +                            self.last_ik_fail = {'code': 20031, 'explain': msgf, 'target': str(link['pos'])}
 +                            return False
 +                    # 腕部翻转拦截：J5<0 时用等价正常支关节初值重算一次，正常支零改动
-+                    if IK_AVOID_WRIST_FLIP and len(c) >= 6 and c[4] < IK_FLIP_DEEP_J5:
++                    # 26~31 特殊组：现场要求完全跳过腕部切换（不重算、不拦截），直接沿用控制器原解
++                    _special_hook = (IK_FLIP_SKIP_SPECIAL_HOOKS
++                                     and getattr(self, 'active_hook_id', None) in IK_FLIP_SPECIAL_HOOKS)
++                    if IK_AVOID_WRIST_FLIP and not _special_hook and len(c) >= 6 and c[4] < IK_FLIP_DEEP_J5:
 +                        # 大角度翻转直接拦截，不翻到接近限位的正常支（防 10017 轴限位违反）
-+                        # 26~31 特殊组：临界翻转支(J5 < -75°)也直接拦截，避免翻到正常支后在 31 号钩撞停
-+                        _special_hook = getattr(self, 'active_hook_id', None) in IK_FLIP_SPECIAL_HOOKS
-+                        _reject_j5 = IK_FLIP_SPECIAL_REJECT_J5 if _special_hook else IK_FLIP_REJECT_J5
-+                        if c[4] < _reject_j5:
-+                            msgf = '{}腕部翻转直接拦截: target={} 原解J5={:.1f}° (<{:.1f}°)，不做等价翻转重算(防10017轴限位/撞停)'.format(
-+                                '26~31特殊组' if _special_hook else '大角度', link['pos'], c[4], _reject_j5)
++                        if c[4] < IK_FLIP_REJECT_J5:
++                            msgf = '大角度腕部翻转直接拦截: target={} 原解J5={:.1f}° (<{:.1f}°)，翻到正常支会接近轴限位触发10017'.format(
++                                link['pos'], c[4], IK_FLIP_REJECT_J5)
 +                            config.log.logger.info('!!! ' + msgf)
 +                            if IK_FLIP_FALLBACK == 'fault':
 +                                self.last_ik_fail = {'code': 20031, 'explain': msgf, 'target': str(link['pos'])}
