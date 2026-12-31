@@ -1,5 +1,5 @@
 diff --git a/ActionSingle.py b/ActionSingle.py
-index 19ef6da..eadc46e 100644
+index 19ef6da..24dc4f3 100644
 --- a/ActionSingle.py
 +++ b/ActionSingle.py
 @@ -14,6 +14,7 @@ import datetime
@@ -899,7 +899,7 @@ index 19ef6da..eadc46e 100644
 +                        grab_vissss_21s = self._sort_tray_grabs_bottom_first(grab_vissss_21s)   # 图像下排→中排→上排优先
 +                        # 拟合 4 个物理排中心（用于后续逐颗判定属于边缘两排还是中间两排）
 +                        tray_row_centers = self._fit_tray_row_centers(grab_vissss_21s)
-+                        config.log.logger.info("托盘4排中心拟合: 共%d个粗点 -> 排中心Y={} (边缘排=第1/4排 z={}, 中间排=第2/3排 z={})".format(
++                        config.log.logger.info("托盘4排中心拟合: 共{}个粗点 -> 排中心Y={} (边缘排=第1/4排 z={}, 中间排=第2/3排 z={})".format(
 +                            len(grab_vissss_21s), [round(c, 1) for c in tray_row_centers] if tray_row_centers else None,
 +                            QSD_AGV_PICK_Z, QSD_AGV_PICK_Z + QSD_TRAY_MID_Z_RAISE))
                          config.log.logger.info("放纱坐标2020"+":"+str(len(grab_vissss_20))+":"+str(grab_vissss_20))
@@ -931,7 +931,7 @@ index 19ef6da..eadc46e 100644
 +                    _pick_z, _row_no = self._tray_pick_z_for_point(_rough_y_pick, tray_row_centers)
 +                    get_point[2] = _pick_z
 +                    config.log.logger.info(
-+                        "AGV托盘取纱高度判定: 粗Y=%.1f 排中心={} -> {} 抓取高度Z={:.1f}".format(
++                        "AGV托盘取纱高度判定: 粗Y={:.1f} 排中心={} -> {} 抓取高度Z={:.1f}".format(
 +                            _rough_y_pick, [round(c, 1) for c in tray_row_centers] if tray_row_centers else None,
 +                            ('第%d排(中间排,抬高%.0fmm)' % (_row_no, QSD_TRAY_MID_Z_RAISE)) if _row_no in (2, 3)
 +                            else (('第%d排(边缘排,不变)' % _row_no) if _row_no in (1, 4) else '未分排(默认不变)'),

@@ -2475,6 +2475,108 @@ check('真实日志 20 个批次全部 168 颗纱锭的边缘/中间排判定与
 check('真实回放中边缘排(R1/R4)均判为28.0、中间排(R2/R3)均判为33.0（规则自洽）',
       all((abs(_z - 33.0) < 1e-9) == (_r in (2, 3)) for _t, _s, _its in _X21_REAL for _, _, _z, _r in _its))
 
+print('\n=========== X22: 端到端执行 _tray_platform_impl 真实日志路径（防止日志格式化异常导致整机停锁 Error） ===========')
+import types as _types22
+
+def _run_tray_e2e_22():
+    _sa22 = make_sa(ActionSingle.SingleAction)
+    # 准备实例属性（make_sa 跳过 __init__）
+    _i22 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+    _a = _i22.index('        self.CALIB_SETS = {')
+    _b = _i22.index('        self.DEFAULT_CALIB', _a)
+    import textwrap as _tw22
+    exec(_tw22.dedent(_i22[_a:_b]), {'np': np, 'self': _sa22})
+    _sa22.DEFAULT_CALIB = 'y_neg_w0'
+    _sa22.camera_T = _sa22.CALIB_SETS['y_neg_w0']['camera_T']
+    _sa22.RotationMatrix = _sa22.CALIB_SETS['y_neg_w0']['rotation']
+    _sa22.clamp_T1 = _sa22.CALIB_SETS['y_neg_w0']['clamp_T1']
+    _sa22.place_start = 0
+    _sa22.getStep = lambda: False
+    _sa22.grabs30 = 0
+    # 清空 config.log 中记录，专门收集日志文本（_L.info 存到 config.log.logger.lines）
+    config.log.logger.lines.clear()
+    config.moveState = False
+
+    # 构造全局扫描：4 排各 4 个（第1排 Y≈410、第2排 Y≈610、第3排 Y≈815、第4排 Y≈1020）
+    # object_empty2 第1次给前两排，object_full 第2次给后两排
+    # 相机系 y_vis 与世界 Y 的关系：Y_world ≈ vp_y + 217.8 - y_vis（vp_y=341 时 y_vis≈558.8-Y_world；vp_y=601 时 y_vis≈818.8-Y_world）
+    _vis_scan = [
+        np.array([x, 558.8 - 410.0, 660.0]) for x in (-360, -120, 120, 360)
+    ] + [
+        np.array([x, 558.8 - 610.0, 660.0]) for x in (-360, -120, 120, 360)
+    ]
+    _vis_scan2 = [
+        np.array([x, 818.8 - 815.0, 660.0]) for x in (-360, -120, 120, 360)
+    ] + [
+        np.array([x, 818.8 - 1020.0, 660.0]) for x in (-360, -120, 120, 360)
+    ]
+    _scan_idx = [0]
+    def _fake_object_empty2(v, e, v4, e4, l1, l2):
+        global _cur_view_pts22
+        _sa22.idantResult = _types22.SimpleNamespace(Grab=[_types22.SimpleNamespace(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in _vis_scan])
+        _sa22.camera_T = _sa22.CALIB_SETS['y_pos_w90']['camera_T']
+        return {'x': v4[0], 'y': v4[1], 'z': v4[2], 'u': e4['u'], 'v': e4['v'], 'w': e4['w']}
+    def _fake_object_full(v, e, v4, e4, l1, l2, p3, camh):
+        _sa22.idantResult = _types22.SimpleNamespace(Grab=[_types22.SimpleNamespace(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in _vis_scan2])
+        _sa22.camera_T = _sa22.CALIB_SETS['y_pos_w90']['camera_T']
+        return {'x': v4[0], 'y': v4[1], 'z': v4[2], 'u': e4['u'], 'v': e4['v'], 'w': e4['w']}
+    _sa22.object_empty2 = _fake_object_empty2
+    _sa22.object_full = _fake_object_full
+
+    # 单纱锭二次识别：返回一个靠近 twice_point 的 vis 偏移
+    def _fake_single_yarn(v, e, tp, te, l1, l2):
+        _sa22.idantResult = _types22.SimpleNamespace(Grab=[_types22.SimpleNamespace(x=5.0, y=-5.0, z=380.0)])
+        return {'x': tp[0], 'y': tp[1], 'z': tp[2], 'u': te['u'], 'v': te['v'], 'w': te['w']}
+    _sa22.single_yarn = _fake_single_yarn
+    _sa22.single_yarn3 = _fake_single_yarn
+    _sa22.single_yarn_12 = _fake_single_yarn
+
+    # grab2：记录传入的 get_point 高度 z，并原样返回位姿
+    _grab_zs22 = []
+    def _fake_grab2(v, e, gp, ge, pp, pe, l1, l2):
+        _grab_zs22.append(round(float(gp[2]), 3))
+        return {'x': pp[0], 'y': pp[1], 'z': pp[2], 'u': pe['u'], 'v': pe['v'], 'w': pe['w']}
+    _sa22.grab2 = _fake_grab2
+
+    # yarn1=2（只抓 2 颗就满足 number_3 < yarn1 条件退出）→ 第 1 排抓 2 颗（边缘排）
+    _ret1 = _sa22.tray_platform(np.array([0.0, 341.0, 740.0]), {'u': -90, 'v': 90, 'w': 0}, 2, 250.0, 1)
+    _lines1 = list(config.log.logger.lines)
+
+    # 再跑一批 yarn1=6（抓满前 4 颗第1排 + 第2颗第2排前 2 颗）验证中间排 33.0 的日志也真实执行不报错
+    _sa22.grabs30 = 0
+    config.log.logger.lines.clear()
+    _sa22.tray_platform(np.array([0.0, 341.0, 740.0]), {'u': -90, 'v': 90, 'w': 0}, 6, 250.0, 1)
+    _lines2 = list(config.log.logger.lines)
+    return _lines1, _lines2, _grab_zs22
+
+_lines1_22, _lines2_22, _gz22 = _run_tray_e2e_22()
+_fit_logs22 = [l for l in _lines1_22 + _lines2_22 if '托盘4排中心拟合' in l]
+_judge_logs22 = [l for l in _lines1_22 + _lines2_22 if 'AGV托盘取纱高度判定' in l]
+check('端到端跑通 _tray_platform_impl（yarn1=2 和 yarn1=6）不抛异常，且打印了 2 次排中心拟合日志',
+      len(_fit_logs22) >= 2, len(_fit_logs22))
+check('端到端排中心拟合日志格式正确（包含粗点个数、4个排中心数值、z=28.0 与 z=33.0，不含未替换的 %d）',
+      all('%d' not in l and '排中心Y=[' in l and 'z=28.0' in l and 'z=33.0' in l for l in _fit_logs22), _fit_logs22[:1])
+check('端到端共执行 8 次抓纱，8 次 AGV托盘取纱高度判定日志全部正常输出且无 %.1f 残留',
+      len(_judge_logs22) == 8 and all('%.1f' not in l and '抓取高度Z=' in l for l in _judge_logs22), _judge_logs22[:2])
+check('端到端两批合计 8 次抓取：第1批2颗+第2批前4颗（均为第1排边缘排）z=28.0、第2批最后2颗（第2排中间排）z=33.0（grab2 实际收到的 gp[2]）',
+      _gz22 == [28.0, 28.0, 28.0, 28.0, 28.0, 28.0, 33.0, 33.0], _gz22)
+check('端到端判定日志中文标签与高度一一对应（边缘排,不变 / 中间排,抬高5mm）',
+      any('第1排(边缘排,不变) 抓取高度Z=28.0' in l for l in _judge_logs22)
+      and any('第2排(中间排,抬高5mm) 抓取高度Z=33.0' in l for l in _judge_logs22), _judge_logs22[:1])
+
+# 全文件静态 AST 检查：所有字面量字符串 .format(...) 不允许混用 %s/%d/%.1f 与 {}（本次事故根因）
+import ast as _ast22, re as _re22
+_tree22 = _ast22.parse(_as21, filename=ActionSingle.__file__)
+_mix_fmt22 = []
+for _n22 in _ast22.walk(_tree22):
+    if isinstance(_n22, _ast22.Call) and isinstance(_n22.func, _ast22.Attribute) and _n22.func.attr == 'format':
+        _v22 = _n22.func.value
+        if isinstance(_v22, _ast22.Constant) and isinstance(_v22.value, str):
+            if _re22.search(r'%\(?[A-Za-z_]+\)?[#0\- +]*\d*(?:\.\d+)?[sdifx]', _v22.value):
+                _mix_fmt22.append(_n22.lineno)
+check('ActionSingle.py 全文 AST 检查：不存在把 %s/%d/%.1f 与 .format({}) 混用的字符串（0 处）',
+      len(_mix_fmt22) == 0, _mix_fmt22)
+
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
 print('共 %d 项, 通过 %d, 失败 %d' % (len(results), len(results) - len(fails), len(fails)))
