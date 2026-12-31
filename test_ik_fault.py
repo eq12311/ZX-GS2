@@ -1363,13 +1363,15 @@ for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSing
     s_x = open(mod.__file__, encoding='utf-8').read().replace('\r\n', '\n')
     i_a4 = s_x.index('if action1 == 4:#托盘空满')
     seg_a4 = s_x[i_a4:i_a4 + 1400]
-    check('%s 第1次全局识别位仍为 [0,341,730]' % tag, 'vector4 = [0,341,730]' in seg_a4)
     if tag == 'ActionSingle':
-        check('%s 第2次全局识别位为 [0, 601, 730]（再往 Y+ 托盘中间 +2cm：581→601）' % tag,
-              'vector4 = [0, 601, 730]' in seg_a4 and 'vector4 = [0,581,730]' not in seg_a4)
+        check('%s 第1次全局识别位为 [0,341,740]（2026-12-31 高度提高1cm：730→740）' % tag,
+              'vector4 = [0,341,740]' in seg_a4 and 'vector4 = [0,341,730]' not in seg_a4)
+        check('%s 第2次全局识别位为 [0, 601, 740]（Y 往托盘中间 +2cm 且高度提高1cm：730→740）' % tag,
+              'vector4 = [0, 601, 740]' in seg_a4 and 'vector4 = [0, 601, 730]' not in seg_a4 and 'vector4 = [0,581,730]' not in seg_a4)
         check('%s 第2次日志标明 Y=601 +2cm' % tag, '托盘识别位(第2次再往中间+2cm, Y=601)' in seg_a4)
         check('%s TRAY_2ND_VIEW_Y == 601.0' % tag, getattr(mod, 'TRAY_2ND_VIEW_Y', None) == 601.0)
     else:
+        check('%s(归档) 第1次全局识别位仍为旧版 [0,341,730]（未改）' % tag, 'vector4 = [0,341,730]' in seg_a4)
         check('%s(历史归档) 第2次全局识别位仍为旧版 [0,581,730]（未改）' % tag, 'vector4 = [0,581,730]' in seg_a4)
 check('已无旧的第2次主识别位 vector4 = [0,531,730]',
       all('vector4 = [0,531,730]' not in open(os.path.join(_HERE, 'extracted', n), encoding='utf-8').read().replace('\r\n', '\n')
@@ -1388,8 +1390,9 @@ for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSing
           'vector300[2] = TRAY_2ND_VIEW_DESCEND_Z + 20.0' in seg6
           and seg6.index('vector300[2] = TRAY_2ND_VIEW_DESCEND_Z + 20.0') < seg6.index('self.single_yarn(vector300,euler300,twice_point,twice_euler[0],limitH1,limitH2)'))
     _exp_y2 = 601 if tag == 'ActionSingle' else 581
-    _exp_vec = 'vector4 = [0, 601, 730]' if tag == 'ActionSingle' else 'vector4 = [0,581,730]'
-    check('%s 第2次全局识别位仍为 [0,%d,730] 且未改 single_yarn 原函数' % (tag, _exp_y2),
+    _exp_z2 = 740 if tag == 'ActionSingle' else 730
+    _exp_vec = 'vector4 = [0, 601, 740]' if tag == 'ActionSingle' else 'vector4 = [0,581,730]'
+    check('%s 第2次全局识别位为 [0,%d,%d] 且未改 single_yarn 原函数' % (tag, _exp_y2, _exp_z2),
           _exp_vec in s_x2)
 h_new = ActionSingle_fan.Tmodule.Hcontrast(550.0, 500.0, 9999999, 550.0)
 h_old = ActionSingle_fan.Tmodule.Hcontrast(710.0, 500.0, 9999999, 550.0)
@@ -2127,10 +2130,11 @@ check('ActionSingle 定义 TRAY_2ND_VIEW_Y = 601.0',
       getattr(ActionSingle, 'TRAY_2ND_VIEW_Y', None) == 601.0)
 _i4 = _as14.index('if action1 == 4:#托盘空满')
 _seg4 = _as14[_i4:_i4 + 1500]
-check('action1==4 第2次分支 vector4 = [0, 601, 730]（Y 581→601，+20mm；X=0/Z=730 不变）',
-      'vector4 = [0, 601, 730]' in _seg4 and 'vector4 = [0,581,730]' not in _seg4)
-check('第1次识别位 [0,341,730] 与姿态 u=-90,v=90,w=0、相机高度960 调用 object_full 均未变',
-      'vector4 = [0,341,730]' in _seg4 and "_seg4" 
+check('action1==4 第2次分支 vector4 = [0, 601, 740]（Y 581→601，+20mm；Z 730→740，+10mm；X=0）',
+      'vector4 = [0, 601, 740]' in _seg4 and 'vector4 = [0, 601, 730]' not in _seg4 and 'vector4 = [0,581,730]' not in _seg4)
+check('第1次识别位 [0,341,740] 与姿态 u=-90,v=90,w=0，仍以原参数调用 object_empty2 与 object_full(...,960)',
+      'vector4 = [0,341,740]' in _seg4 and 'vector4 = [0,341,730]' not in _seg4 and "_seg4" 
+      and 'self.object_empty2(vector300,euler300,vector4,euler4,limitH1,limitH2)' in _seg4
       and 'object_full(vector300,euler300,vector4,euler4,limitH1,limitH2,parameter3,960)' in _seg4)
 check('第2次识别仍调用 object_full(...,960) 且日志标明 Y=601',
       'object_full(vector300,euler300,vector4,euler4,limitH1,limitH2,parameter3,960)' in _seg4
@@ -2317,6 +2321,35 @@ check('grab1* 上纱抓取高度 grab_point[2] = 100 未受影响（上纱/回�
 check('deploy/ActionSingle.py 与 extracted/ActionSingle.py 一致；归档 ActionSingle_fan.py 未同步',
       open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read()
       and list(ActionSingle_fan.PLACE_FIXED) == _old18)
+
+print('\n=========== X19: 取纱锭两次全局识别的高度都提高 1cm（z 730→740，仅 ActionSingle） ===========')
+_as19 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+_i19 = _as19.index('if action1 == 4:#托盘空满')
+_seg19 = _as19[_i19:_i19 + 1600]
+check('两次全局识别的目标高度均为 z=740：第1次 vector4=[0,341,740]、第2次 vector4=[0, 601, 740]',
+      'vector4 = [0,341,740]' in _seg19 and 'vector4 = [0, 601, 740]' in _seg19)
+check('第1次 [0,341,740] 位于 number_1==0 分支：X=0、Y=341 不变，仅 Z 730→740',
+      _seg19.index('if number_1 == 0:') < _seg19.index('vector4 = [0,341,740]') < _seg19.index('else :'))
+check('第2次 [0, 601, 740] 位于 else 分支：X=0、Y=601 不变，仅 Z 730→740',
+      _seg19.index('vector4 = [0, 601, 740]') > _seg19.index('else :'))
+check('第1次、第2次均不再含旧 z=730 的识别位（[0,341,730] / [0, 601, 730]）',
+      '[0,341,730]' not in _as19 and 'vector4 = [0, 601, 730]' not in _as19)
+check('动作调用未变：第1次仍 object_empty2(...,vector4,euler4,limitH1,limitH2)、第2次仍 object_full(...,parameter3,960)',
+      'self.object_empty2(vector300,euler300,vector4,euler4,limitH1,limitH2)' in _seg19
+      and 'self.object_full(vector300,euler300,vector4,euler4,limitH1,limitH2,parameter3,960)' in _seg19)
+check('姿态不变：两次仍为 u=-90, v=90, w=0',
+      _seg19.count("euler4 =  { 'u':-90, 'v':90, 'w':0}") == 2)
+check('第1次日志文字已同步 z=740（相机高度740）且提到高度提高1cm',
+      '相机高度740' in _seg19 and '高度提高1cm' in _seg19 and '相机高度730' not in _seg19)
+check('托盘补充识别 action1==41 的两个视点 [-60,391,730] / [-60,531,730] 未动',
+      'vector4 = [-60,391,730]' in _as19 and 'vector4 = [-60,531,730]' in _as19)
+check('第2次之后的下降过渡高度 TRAY_2ND_VIEW_DESCEND_Z 仍为 550.0（未改）',
+      ActionSingle.TRAY_2ND_VIEW_DESCEND_Z == 550.0)
+check('归档 ActionSingle_fan.py 未同步：第1次仍 [0,341,730]、第2次仍 [0,581,730]',
+      'vector4 = [0,341,730]' in open(ActionSingle_fan.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+      and 'vector4 = [0,581,730]' in open(ActionSingle_fan.__file__, encoding='utf-8').read().replace('\r\n', '\n'))
+check('deploy/ActionSingle.py 与 extracted/ActionSingle.py 逐字节一致',
+      open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read())
 
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]

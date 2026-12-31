@@ -150,7 +150,9 @@ UPPER_HOOK_APPROACH_INWARD_MM = 20.0
 TRAY_ROW_Y_TOL = 60.0
 # 第2次全局识别位（托盘空满 2 个看点中的第2次）：2026-12-31 现场要求再往托盘中间移2cm → Y 601（原581，2026-12-25 由531+50=581）。
 TRAY_2ND_VIEW_Y = 601.0
-# 第2次全局识别（相机位 [0,601,730]）结束后、去识别单个纱锭（single_yarn）之前，先把高度降到该过渡高度。
+# 两次全局识别位（托盘空满 2 个看点）的 z 高度：2026-12-31 现场要求两次都提高 1cm → 730 → 740。
+# 第1次 [0,341,740]、第2次 [0,601,740]；发给视觉的 CameraHeight 参数(960)与之后降到的过渡高度 550 不变。
+# 第2次全局识别（相机位 [0,601,740]）结束后、去识别单个纱锭（single_yarn）之前，先把高度降到该过渡高度。
 # 原路径 single_yarn 内部 vector[2]-20 → 710，route_planning3 取 max(710,500)=710 作过渡高度，
 # 在 z≈710 高位原地转关节会与正上方挂钩干涉；改为先竖直降到 550（托盘限低 limitH2=parameter3+300=550）再转。
 # single_yarn 内部还会对传入的 vector[2] 再减 20，故调用前传 TRAY_2ND_VIEW_DESCEND_Z + 20。
@@ -1121,14 +1123,14 @@ class SingleAction(threading.Thread):
                     #time.sleep(10000000.01)
                     
                     if number_1 == 0:
-                        vector4 = [0,341,730]
+                        vector4 = [0,341,740]   # 2026-12-31 现场：第1次全局识别高度提高1cm（730→740）
                         euler4 =  { 'u':-90, 'v':90, 'w':0}
-                        config.log.logger.info("托盘识别位(第1次): {} 姿态{} 相机高度730".format(vector4, euler4))
+                        config.log.logger.info("托盘识别位(第1次, 高度提高1cm z=740): {} 姿态{} 相机高度740".format(vector4, euler4))
                         current_vector = self.object_empty2(vector300,euler300,vector4,euler4,limitH1,limitH2)
                         vector300 = np.array([current_vector['x'],current_vector['y'],current_vector['z']])
                         euler300 = { 'u':current_vector['u'], 'v':current_vector['v'], 'w':current_vector['w']}
                     else :
-                        vector4 = [0, 601, 730]   # 第2次看托盘再往托盘中间(Y+)多移2cm：581 → 601（2026-12-31 现场）
+                        vector4 = [0, 601, 740]   # 第2次看托盘再往托盘中间(Y+)多移2cm：581 → 601；2026-12-31 现场：高度提高1cm（730→740）
                         euler4 =  { 'u':-90, 'v':90, 'w':0}
                         config.log.logger.info("托盘识别位(第2次再往中间+2cm, Y=601): {} 姿态{} 相机高度960".format(vector4, euler4))
                         current_vector = self.object_full(vector300,euler300,vector4,euler4,limitH1,limitH2,parameter3,960)
