@@ -157,9 +157,10 @@ TRAY_2ND_VIEW_Y = 601.0
 # 在 z≈710 高位原地转关节会与正上方挂钩干涉；改为先竖直降到 550（托盘限低 limitH2=parameter3+300=550）再转。
 # single_yarn 内部还会对传入的 vector[2] 再减 20，故调用前传 TRAY_2ND_VIEW_DESCEND_Z + 20。
 TRAY_2ND_VIEW_DESCEND_Z = 550.0
-# 取纱锭(QSD) 从 AGV 托盘抓取的固定法兰高度(mm)：grab2 取纱点 get_point[2] 强制为该值（原 30，2026-12-31 现场降5mm→25）。
+# 取纱锭(QSD) 从 AGV 托盘抓取的固定法兰高度(mm)：grab2 取纱点 get_point[2] 强制为该值。
+# 原 30；2026-12-31 现场先降5mm→25，现场反馈降太多→改降3mm→27，再改降2mm→28（2026-12-31 15:45）。
 # 仅 _tray_platform_impl 的 QSD 托盘→载台路径生效；上纱/回收/其它路径的抓取高度不受影响。
-QSD_AGV_PICK_Z = 25.0
+QSD_AGV_PICK_Z = 28.0
 # 上钩上行段末端过渡点（grab1_ts/recognition2_ts 的 vector6）按实际钩号追加的世界X偏移(mm)：
 # 现场2026-12-23 19:02：仅26/28/30上钩该点世界X−20；其它钩号默认0（不改变路径）。
 PREHOOK_X_BY_HOOK = {
@@ -1291,7 +1292,7 @@ class SingleAction(threading.Thread):
                     # 夹爪偏移按 y/w 选组, 不再按 w 临时改写
                     get_point = self.get_pinch_point(get_real, twice_euler10[0])
                     # 取纱高度: 夹爪偏移z改为154后, 若用计算值会比原标定低约34mm, 故仍固定为21
-                    # 2026-12-31 现场：AMR 从 AGV 托盘取纱锭的固定高度降 5mm → 由 30 改为 25（仅 QSD 托盘→载台取纱生效）
+                    # 2026-12-31 现场：AMR 从 AGV 托盘取纱锭的固定高度先降 5mm(→25)，现场反馈太多 → 降 3mm(→27) → 最终改降 2mm（30→28，仅 QSD 托盘→载台取纱生效）
                     get_point[2] = QSD_AGV_PICK_Z
                     #get_point[2] = 145
                     

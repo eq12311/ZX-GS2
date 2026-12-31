@@ -2296,7 +2296,7 @@ check('源码: LOWER_PREHOOK_X_SHIFT 已改为 -20.0（不再 -40.0）',
       "LOWER_PREHOOK_X_SHIFT = -20.0" in open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
       and 'LOWER_PREHOOK_X_SHIFT = -40.0' not in open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n'))
 
-print('\n=========== X18: ①PLACE_FIXED 第9项 Y +5mm（-579.16→-574.16）②QSD 从 AGV 托盘取纱固定高度降 5mm（30→25） ===========')
+print('\n=========== X18: ①PLACE_FIXED 第9项 Y +5mm（-579.16→-574.16）②QSD 从 AGV 托盘取纱固定高度先降5mm后改降2mm（30→28，原30） ===========')
 _pl18 = list(ActionSingle.PLACE_FIXED)
 _old18 = [tuple(p) for p in [
     (-240.00, -820.00, 145, 0.0, 90.0,  -90.0), ( -15.00, -820.00, 130.0, 0.0, 90.0,  -90.0),
@@ -2313,7 +2313,7 @@ _as18 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n
 check('源码 PLACE_FIXED 第9行已为 ( 354.16, -574.16, 130.0, 0.0, 90.0, -180.0)，且不再有旧 Y=-579.16 的第9行',
       "( 354.16, -574.16, 130.0, 0.0, 90.0, -180.0)" in _as18
       and "( 354.16, -579.16, 130.0, 0.0, 90.0, -180.0),   # 9" not in _as18)
-check('常量 QSD_AGV_PICK_Z == 25.0（原 30，降 5mm）', ActionSingle.QSD_AGV_PICK_Z == 25.0, ActionSingle.QSD_AGV_PICK_Z)
+check('常量 QSD_AGV_PICK_Z == 28.0（原 30，降 2mm；此前曾降5mm=25、降3mm=27）', ActionSingle.QSD_AGV_PICK_Z == 28.0, ActionSingle.QSD_AGV_PICK_Z)
 check('_tray_platform_impl 取纱点强制高度使用 QSD_AGV_PICK_Z（get_point[2] = QSD_AGV_PICK_Z）',
       'get_point[2] = QSD_AGV_PICK_Z' in _as18 and 'get_point[2] = 30' not in _as18)
 check('grab1* 上纱抓取高度 grab_point[2] = 100 未受影响（上纱/回收路径不变）',
