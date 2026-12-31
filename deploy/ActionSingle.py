@@ -845,8 +845,8 @@ class SingleAction(threading.Thread):
                 st.get('error'), st.get('errcode'), st.get('enable')))
             return self._pose_dict_from_current()
         if st is not None and st.get('enable', 0) == 0:
-            config.log.logger.info("启动时控制器无报警但未使能(error={} errcode={} enable=0): 自动发送 GrpEnable 使能...".format(
-                st.get('error', 0), st.get('errcode', 0)))
+            config.log.logger.info("启动时控制器无报警但未使能(error={} errcode={} enable=0 electrify={}): 自动发送 GrpEnable 使能（先等待伺服上电 electrify=1，20018 时持续重试，最长等待{:.0f}s）...".format(
+                st.get('error', 0), st.get('errcode', 0), st.get('electrify', -1), GRP_ENABLE_WAIT_SEC))
             _enabled = False
             try:
                 _enabled = bool(self.scara.GrpEnable())
@@ -857,8 +857,8 @@ class SingleAction(threading.Thread):
             except Exception:
                 st2 = None
             if st2 is not None:
-                config.log.logger.info("自动使能后控制器状态: error={} errcode={} enable={}".format(
-                    st2.get('error'), st2.get('errcode'), st2.get('enable')))
+                config.log.logger.info("自动使能后控制器状态: error={} errcode={} enable={} electrify={}".format(
+                    st2.get('error'), st2.get('errcode'), st2.get('enable'), st2.get('electrify', -1)))
             if (not _enabled) or st2 is None or st2.get('error', 0) != 0 or st2.get('enable', 0) == 0:
                 self.fault_latched = True
                 _code = st2.get('errcode', -1) if st2 is not None else st.get('errcode', -1)
@@ -868,10 +868,11 @@ class SingleAction(threading.Thread):
                                           'stage': 'robotInit'}
                 self.motion_fault = None
                 self.links = []
-                config.log.logger.info("!!! 启动自动使能失败: GrpEnable={} 状态 error={} errcode={} enable={} -> 跳过回零".format(
+                config.log.logger.info("!!! 启动自动使能失败: GrpEnable={} 状态 error={} errcode={} enable={} electrify={} -> 跳过回零".format(
                     _enabled, st2.get('error') if st2 is not None else None,
                     st2.get('errcode') if st2 is not None else None,
-                    st2.get('enable') if st2 is not None else None))
+                    st2.get('enable') if st2 is not None else None,
+                    st2.get('electrify') if st2 is not None else None))
                 return self._pose_dict_from_current()
             self.last_motion_fault = None
             config.log.logger.info("启动自动使能成功 enable=1，继续自动回零")

@@ -35,6 +35,14 @@ LOG_STATE_POLL_SKIP = True     # True=不记录轮询发出的 send 日志
 WP20018_RETRY_MAX = 2
 WP20018_INPOS_TIMEOUT = 3.0
 
+# ===== GrpEnable 启动等待（2026-12-31：开机自动使能失败）=====
+# 实测控制器上电/重连后约 27~31 秒才接受 GrpEnable：此前要么伺服未上电(electrify=0)，
+# 要么上电初始化未完成，GrpEnable 一律回 Fail,20018(command forbidden in this state)。
+# 原实现仅重试 3 次(约 6 秒)就放弃，导致工控机开机时自动使能失败并锁存。
+# 现在：等待 electrify=1 后再发；20018/未生效时按间隔重试，直到成功或超时。
+GRP_ENABLE_WAIT_SEC = 60.0     # 最长等待使能成功时间（历史实测约 30s，留 2 倍余量）
+GRP_ENABLE_POLL_SEC = 0.5      # 等待上电/重试间隔
+
 # ===== 逆解腕部翻转拦截（防止 J5 跳负支导致夹爪别劲撞停）=====
 # 正常支 J5>0（实测 +21~+144），翻转支 J5<0（实测 -91~-133，J4≈-263、J6≈-62，夹爪取纱会撞停）。
 # 检测到翻转解时，用等价正常支关节角 (J4+180, -J5, J6-180) 作初值重算一次 GetInverseKin；
@@ -250,12 +258,14 @@ class SCARAConnect(threading.Thread):
         try:
             st = {'moving': int(parts[2]), 'enable': int(parts[3]),
                   'error': int(parts[4]), 'errcode': int(parts[5]),
+                  'brk': int(parts[7]), 'pause': int(parts[8]), 'emg': int(parts[9]),
+                  'safe': int(parts[10]), 'electrify': int(parts[11]), 'box': int(parts[12]),
                   'blend': int(parts[13]), 'inpos': int(parts[14])}
         except ValueError:
             config.log.logger.info('recv data:{}'.format(text))
             return None
         # 日志限流：状态签名变化、或到达心跳间隔时才记录，异常态（error/enable）每次都记
-        sig = (st['moving'], st['blend'], st['inpos'], st['error'], st['errcode'], st['enable'])
+        sig = (st['moving'], st['blend'], st['inpos'], st['error'], st['errcode'], st['enable'], st['electrify'])
         now = time.time()
         _prev_sig = getattr(self, '_last_state_sig', None)
         _prev_t = getattr(self, '_last_state_log_t', 0.0)
@@ -352,20 +362,66 @@ class SCARAConnect(threading.Thread):
             #
         return False
 
-#使能（命令返回 OK 只代表已接受，必须轮询 ReadRobotState 确认 enable=1，否则重试）
-    def GrpEnable(self):
-        for _ in range(3):
-            if self.readEnableState() == 1:
-                return True
-            ok, code, explain = self._cmd("GrpEnable,0,;", "GrpEnable")
-            if not ok and code != 20018:
-                config.log.logger.info('GrpEnable 失败 code={} {}'.format(code, explain))
-            for _ in range(20):            # 最多等 2s 确认使能生效
-                time.sleep(0.1)
-                if self.readEnableState() == 1:
+#使能：命令返回 OK 只代表已接受，必须轮询 ReadRobotState 确认 enable=1；
+#上电/重连初期控制器约 30s 才就绪（electrify=0 或 GrpEnable 回 20018），
+#因此这里先等伺服上电再发使能，20018/未生效时持续重试直到超时 GRP_ENABLE_WAIT_SEC。
+    def GrpEnable(self, timeout=None):
+        wait = GRP_ENABLE_WAIT_SEC if timeout is None else float(timeout)
+        t0 = time.time()
+        attempt = 0
+        sent_20018 = 0
+        noted_power = False
+        while True:
+            st = self.readRobotStateEx()
+            if st is not None:
+                if st.get('error', 0) != 0:
+                    config.log.logger.info('GrpEnable 中止: 控制器报警 error={} errcode={} enable={}'.format(
+                        st.get('error'), st.get('errcode'), st.get('enable')))
+                    return False
+                if st.get('enable', 0) == 1:
                     return True
-            config.log.logger.info('GrpEnable 后使能未生效，重试')
-        return False
+                if st.get('electrify', 1) == 0:
+                    # 伺服尚未上电：此时发 GrpEnable 必被 20018 拒绝，等待即可
+                    if not noted_power:
+                        config.log.logger.info('GrpEnable 等待控制器伺服上电(electrify=0, error={} errcode={})...'.format(
+                            st.get('error'), st.get('errcode')))
+                        noted_power = True
+                    if time.time() - t0 >= wait:
+                        config.log.logger.info('GrpEnable 等待伺服上电超时({:.0f}s): error={} errcode={} enable={} electrify={}'.format(
+                            wait, st.get('error'), st.get('errcode'), st.get('enable'), st.get('electrify')))
+                        return False
+                    time.sleep(GRP_ENABLE_POLL_SEC)
+                    continue
+                noted_power = False
+            attempt += 1
+            ok, code, explain = self._cmd("GrpEnable,0,;", "GrpEnable")
+            if ok:
+                for _ in range(20):            # 最多等 2s 确认使能生效
+                    time.sleep(0.1)
+                    s2 = self.readRobotStateEx()
+                    if s2 is not None and s2.get('enable', 0) == 1:
+                        return True
+                    if s2 is not None and s2.get('error', 0) != 0:
+                        config.log.logger.info('GrpEnable 已接受但控制器报警 error={} errcode={}'.format(
+                            s2.get('error'), s2.get('errcode')))
+                        return False
+                if time.time() - t0 >= wait:
+                    config.log.logger.info('GrpEnable 已接受但使能未生效且超时({:.0f}s, 共{}次)'.format(wait, attempt))
+                    return False
+                config.log.logger.info('GrpEnable 后使能未生效，重试(第{}次, 已等{:.1f}s)'.format(attempt, time.time() - t0))
+            elif code == 20018 or 'forbidden' in str(explain).lower():
+                sent_20018 += 1
+                if sent_20018 == 1 or sent_20018 % 6 == 0:
+                    config.log.logger.info('GrpEnable 20018 控制器尚未就绪，继续重试(已等{:.1f}s, 20018累计{}次)'.format(
+                        time.time() - t0, sent_20018))
+                if time.time() - t0 >= wait:
+                    config.log.logger.info('GrpEnable 重试超时({:.0f}s, 共{}次, 最后:20018 {})'.format(wait, attempt, explain))
+                    return False
+            else:
+                config.log.logger.info('GrpEnable 失败 code={} {}'.format(code, explain))
+                if time.time() - t0 >= wait:
+                    return False
+            time.sleep(GRP_ENABLE_POLL_SEC)
 
     #读取使能状态：0 未使能 / 1 已使能，失败返回 None
     def readEnableState(self):

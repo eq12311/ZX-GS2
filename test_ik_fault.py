@@ -1987,6 +1987,110 @@ check('ActionSingle typeID==19 调用 WayPointEx3 前设置 scara.active_hook_id
 check('ActionSingle useHook = result[2] 后同步 self.scara.active_use_hook',
       'self.scara.active_use_hook = list(useHook)' in _as12)
 
+print('\n=========== X13: 开机 GrpEnable 等待伺服上电(electrify=1)并持续重试 20018（防 12-31 09:15 自动使能失败） ===========')
+_sd13 = ScaraDriver.SCARAConnect
+check('ScaraDriver 定义 GRP_ENABLE_WAIT_SEC=60.0 / GRP_ENABLE_POLL_SEC=0.5',
+      ScaraDriver.GRP_ENABLE_WAIT_SEC == 60.0 and ScaraDriver.GRP_ENABLE_POLL_SEC == 0.5,
+      (getattr(ScaraDriver, 'GRP_ENABLE_WAIT_SEC', None), getattr(ScaraDriver, 'GRP_ENABLE_POLL_SEC', None)))
+_src13 = open(ScaraDriver.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('readRobotStateEx 解析 electrify(parts[11]) 等状态位',
+      "'electrify': int(parts[11])" in _src13 and "'box': int(parts[12])" in _src13
+      and "st['electrify']" in _src13)
+check('GrpEnable 支持 timeout 参数、wait=GRP_ENABLE_WAIT_SEC；引用 electrify 等待与 20018 持续重试',
+      'def GrpEnable(self, timeout=None):' in _src13
+      and "wait = GRP_ENABLE_WAIT_SEC if timeout is None else float(timeout)" in _src13
+      and "st.get('electrify', 1) == 0" in _src13
+      and 'GrpEnable 20018 控制器尚未就绪，继续重试' in _src13
+      and 'GrpEnable 等待控制器伺服上电' in _src13)
+
+class _FakeGrpScara(ScadaBase if False else object):
+    pass
+
+import types as _types
+def _make_grp_scara(states_fn, cmd_results):
+    """states_fn(t) -> state dict; cmd_results: list of (ok,code,explain) consumed per GrpEnable send."""
+    o = _types.SimpleNamespace()
+    o.t0 = time.time()
+    o.cmds = []
+    o.reads = 0
+    def _rs():
+        o.reads += 1
+        return states_fn(time.time() - o.t0, o.reads)
+    def _cmd(msg, prefix, timeout=None):
+        o.cmds.append(msg)
+        r = cmd_results.pop(0) if cmd_results else (False, 20018, 'command forbidden in this state')
+        return r
+    o.readRobotStateEx = _rs
+    o._cmd = _cmd
+    o.GrpEnable = _sd13.GrpEnable.__get__(o)
+    return o
+
+# 1) 初始 electrify=0 → 不上发 GrpEnable；2.5秒后 electrify=1 → 发一次即 OK、enable=1 成功
+def _states1(t, n):
+    elec = 0 if t < 0.3 else 1
+    en = 0
+    return {'moving': 0, 'enable': en, 'error': 0, 'errcode': 0, 'electrify': elec, 'blend': 1, 'inpos': 1}
+_seq1 = []
+def _states1b(t, n):
+    # 一旦收到 OK 命令则 enable=1
+    st = {'moving': 0, 'enable': 1 if g1.cmds else 0, 'error': 0, 'errcode': 0, 'electrify': 0 if t < 0.3 else 1, 'blend': 1, 'inpos': 1}
+    return st
+g1 = _make_grp_scara(_states1b, [(True, 0, '')])
+_sc13_orig_poll = ScaraDriver.GRP_ENABLE_POLL_SEC
+ScaraDriver.GRP_ENABLE_POLL_SEC = 0.05
+try:
+    _t0 = time.time()
+    _ok1 = g1.GrpEnable(timeout=5.0)
+    _elapsed1 = time.time() - _t0
+    check('electrify=0 期间不发 GrpEnable；electrify 变 1 后发 1 次 OK 且回读 enable=1 -> 返回 True',
+          _ok1 is True and len(g1.cmds) == 1 and _elapsed1 < 3.0,
+          (_ok1, len(g1.cmds), round(_elapsed1, 2)))
+
+    # 2) 12-31 09:15 场景：开始 electrify=0，之后一直 20018 连续 5 次，第 6 次才 OK→enable=1（模拟控制器 ~30s 才就绪，这里缩短到 ~0.6s）
+    state2 = {'ok_at': None}
+    def _states2(t, n):
+        en = 1 if state2['ok_at'] is not None else 0
+        return {'moving': 0, 'enable': en, 'error': 0, 'errcode': 0, 'electrify': 1, 'blend': 1, 'inpos': 1}
+    g2 = _make_grp_scara(_states2, [(False, 20018, 'command forbidden in this state')] * 5 + [(True, 0, '')])
+    _orig_cmd2 = g2._cmd
+    def _cmd2(msg, prefix, timeout=None):
+        r = _orig_cmd2(msg, prefix, timeout)
+        if r[0]:
+            state2['ok_at'] = True
+        return r
+    g2._cmd = _cmd2
+    _ok2 = g2.GrpEnable(timeout=10.0)
+    check('连续 5 次 20018(command forbidden) 后第 6 次 OK：持续重试直到成功返回 True（不再 3 次就放弃）',
+          _ok2 is True and len(g2.cmds) == 6,
+          (_ok2, len(g2.cmds)))
+
+    # 3) 一直 20018 且超时 -> 返回 False
+    g3 = _make_grp_scara(lambda t, n: {'moving': 0, 'enable': 0, 'error': 0, 'errcode': 0, 'electrify': 1, 'blend': 1, 'inpos': 1},
+                         [])
+    _t0 = time.time()
+    _ok3 = g3.GrpEnable(timeout=0.35)
+    _el3 = time.time() - _t0
+    check('一直 20018 直到超时(0.35s) -> 返回 False（次数远多于原 3 次）',
+          _ok3 is False and len(g3.cmds) >= 4 and _el3 >= 0.3, (_ok3, len(g3.cmds), round(_el3, 2)))
+
+    # 4) electrify 一直 0 -> 超时不发 GrpEnable 返回 False
+    g4 = _make_grp_scara(lambda t, n: {'moving': 0, 'enable': 0, 'error': 0, 'errcode': 0, 'electrify': 0, 'blend': 1, 'inpos': 1}, [])
+    _ok4 = g4.GrpEnable(timeout=0.3)
+    check('electrify 一直 0 直至超时 -> 不发 GrpEnable、返回 False', _ok4 is False and len(g4.cmds) == 0, (_ok4, len(g4.cmds)))
+
+    # 5) 控制器报警 error!=0 -> 立即中止不重试
+    g5 = _make_grp_scara(lambda t, n: {'moving': 0, 'enable': 0, 'error': 1, 'errcode': 10017, 'electrify': 1, 'blend': 1, 'inpos': 1}, [])
+    _ok5 = g5.GrpEnable(timeout=2.0)
+    check('控制器报警 error=1 -> GrpEnable 立即返回 False 不发送', _ok5 is False and len(g5.cmds) == 0)
+finally:
+    ScaraDriver.GRP_ENABLE_POLL_SEC = _sc13_orig_poll
+
+# 6) ActionSingle robotInit 日志带 electrify 并沿用 GrpEnable 等待
+_as13 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('ActionSingle robotInit 自动使能日志含 electrify 与等待时长说明',
+      'enable=0 electrify={}): 自动发送 GrpEnable 使能' in _as13 and 'GRP_ENABLE_WAIT_SEC' in _as13)
+check('ActionSingle 可引用 GRP_ENABLE_WAIT_SEC（from ScaraDriver import *）', hasattr(ActionSingle, 'GRP_ENABLE_WAIT_SEC'))
+
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
 print('共 %d 项, 通过 %d, 失败 %d' % (len(results), len(results) - len(fails), len(fails)))
