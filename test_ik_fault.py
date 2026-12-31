@@ -1527,8 +1527,12 @@ ActionSingle_fan.FAULT_LATCH_FILE = os.path.join(os.path.dirname(ActionSingle_fa
 
 print('\n=========== X5: 22号上钩插入深度单独加深+10mm（不波及其它钩） ===========')
 for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
-    check('%s HOOK_INSERT_BIAS_BY_HOOK == {22: 10.0}' % tag,
-          getattr(mod, 'HOOK_INSERT_BIAS_BY_HOOK', None) == {22: 10.0})
+    if tag == 'ActionSingle':
+        check('%s HOOK_INSERT_BIAS_BY_HOOK == {22: 10.0, 26..31: 15.0}' % tag,
+              getattr(mod, 'HOOK_INSERT_BIAS_BY_HOOK', None) == {22: 10.0, 26: 15.0, 27: 15.0, 28: 15.0, 29: 15.0, 30: 15.0, 31: 15.0})
+    else:
+        check('%s(归档) HOOK_INSERT_BIAS_BY_HOOK 仍为 {22: 10.0}' % tag,
+              getattr(mod, 'HOOK_INSERT_BIAS_BY_HOOK', None) == {22: 10.0})
     check('%s 公共 HOOK_INSERT_BIAS 未变（slanting=-40, level=0）' % tag,
           mod.HOOK_INSERT_BIAS == {'slanting': -40.0, 'level': 0.0})
     sa_h = make_sa(mod.SingleAction)
@@ -1990,11 +1994,13 @@ check('非特殊组(21号) J5=-129.8 仍大角度直接拦截返回False',
       ok21 is False and len(sc21.sent) == 1 and (sc21.last_ik_fail or {}).get('code') == 20031)
 # 5) ActionSingle 源码：typeID 19 前同步 active_hook_id，useHook 计算后保存 active_use_hook
 _as12 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
-check('ActionSingle typeID==19 调用 WayPointEx3 前设置 scara.active_hook_id = useHook[number_3]',
-      "self.scara.active_hook_id = useHook[number_3] if (number_3 < len(useHook)) else None" in _as12
-      and _as12.index('self.scara.active_hook_id = useHook[number_3]') < _as12.index('self.scara.WayPointEx3(link)'))
-check('ActionSingle useHook = result[2] 后同步 self.scara.active_use_hook',
-      'self.scara.active_use_hook = list(useHook)' in _as12)
+check('ActionSingle executionStep(typeID==19) 用实例属性 active_use_hook/active_hook_idx 设置 scara.active_hook_id（不再误用局部变量 useHook/number_3）',
+      "self.scara.active_hook_id = _uh[int(_hi)]" in _as12
+      and "self.scara.active_hook_id = useHook[number_3]" not in _as12
+      and _as12.index("self.scara.active_hook_id = _uh[int(_hi)]") < _as12.index('self.scara.WayPointEx3(link)'))
+check('ActionSingle useHook = result[2] 后同步实例属性 active_use_hook / active_hook_idx 及 self.scara.active_use_hook',
+      'self.active_use_hook = list(useHook)' in _as12 and 'self.active_hook_idx = number_3' in _as12
+      and 'self.scara.active_use_hook = list(useHook)' in _as12)
 
 print('\n=========== X13: 开机 GrpEnable 等待伺服上电(electrify=1)并持续重试 20018（防 12-31 09:15 自动使能失败） ===========')
 _sd13 = ScaraDriver.SCARAConnect
@@ -2121,9 +2127,9 @@ check('第2次识别后的下降高度 TRAY_2ND_VIEW_DESCEND_Z 仍 550、未改 
 check('现场实际加载的 ActionSingle.py 与 extracted/ 一致（deploy 已同步）',
       open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read())
 
-print('\n=========== X15: 26~31 下挂钩抬升后高位点（挂钩前）世界 X−4cm（防 31 号下钩撞纱钩） ===========')
-check('ActionSingle.LOWER_PREHOOK_X_SHIFT == -40.0 且 LOWER_PREHOOK_X_HOOKS == (26..31)',
-      getattr(ActionSingle, 'LOWER_PREHOOK_X_SHIFT', None) == -40.0
+print('\n=========== X15: 26~31 下挂钩抬升后高位点（挂钩前）世界 X−2cm（初版4cm太多，2026-12-31 现场改2cm） ===========')
+check('ActionSingle.LOWER_PREHOOK_X_SHIFT == -20.0 且 LOWER_PREHOOK_X_HOOKS == (26..31)',
+      getattr(ActionSingle, 'LOWER_PREHOOK_X_SHIFT', None) == -20.0
       and getattr(ActionSingle, 'LOWER_PREHOOK_X_HOOKS', None) == (26, 27, 28, 29, 30, 31),
       (getattr(ActionSingle, 'LOWER_PREHOOK_X_SHIFT', None), getattr(ActionSingle, 'LOWER_PREHOOK_X_HOOKS', None)))
 _sa15 = make_sa(ActionSingle.SingleAction)
@@ -2135,12 +2141,12 @@ def _find_high(plist):
         if abs(float(p['z']) - 944.0) < 1e-6 and abs(float(p['y']) + 124.056) < 1e-6:
             return p
     return None
-_p15_shift = _sa15.recognition2_ts1(_vec15.copy(), _e15, _gl15.copy(), _ge15, *_K15, -40.0)['poss']
+_p15_shift = _sa15.recognition2_ts1(_vec15.copy(), _e15, _gl15.copy(), _ge15, *_K15, -20.0)['poss']
 _p15_orig = _sa15.recognition2_ts1(_vec15.copy(), _e15, _gl15.copy(), _ge15, *_K15)['poss']
 _h_shift = _find_high(_p15_shift); _h_orig = _find_high(_p15_orig)
-print('  ts1 prehook_x=-40 高位点: %s  默认(0) 高位点: %s' % (_h_shift, _h_orig))
-check('recognition2_ts1(prehook_x=-40): 高位点=(-443.397,-124.056,944,u5,v8,w-50)，即原 -403.397 世界X−40mm',
-      _h_shift is not None and abs(float(_h_shift['x']) + 443.397) < 1e-9
+print('  ts1 prehook_x=-20 高位点: %s  默认(0) 高位点: %s' % (_h_shift, _h_orig))
+check('recognition2_ts1(prehook_x=-20): 高位点=(-423.397,-124.056,944,u5,v8,w-50)，即原 -403.397 世界X−20mm',
+      _h_shift is not None and abs(float(_h_shift['x']) + 423.397) < 1e-9
       and abs(float(_h_shift['y']) + 124.056) < 1e-9 and abs(float(_h_shift['z']) - 944.0) < 1e-9
       and int(_h_shift['u']) == 5 and int(_h_shift['v']) == 8 and int(_h_shift['w']) == -50, _h_shift)
 check('recognition2_ts1() 不传 prehook_x（默认0）高位点仍为原 (-403.397,-124.056,944)',
@@ -2150,14 +2156,14 @@ check('插入终点 gua_long 未被高位点偏移影响（最后一点仍为传
       abs(_p15_shift[-1]['x'] - _gl15[0]) < 1e-9 and abs(_p15_shift[-1]['y'] - _gl15[1]) < 1e-9
       and abs(_p15_shift[-1]['z'] - _gl15[2]) < 1e-9 and _p15_shift[-1]['v'] == _ge15['v'],
       _p15_shift[-1])
-check('ts1 点列中的 -403.397 高位点已变为 -443.397，且不再含 -403.397 的 z=944 点',
+check('ts1 点列中的 -403.397 高位点已变为 -423.397，且不再含 -403.397 的 z=944 点',
       all(abs(float(p['x']) + 403.397) > 1e-6 or abs(float(p['z']) - 944.0) > 1e-6 for p in _p15_shift))
 # ts2（非 26~31 下钩）保持不变
 _p15_ts2 = _sa15.recognition2_ts2(_vec15.copy(), _e15, _gl15.copy(), _ge15, *_K15)['poss']
 _h_ts2 = _find_high(_p15_ts2)
 check('recognition2_ts2（非26~31下钩路径）高位点仍为 -403.397 未变',
       _h_ts2 is not None and abs(float(_h_ts2['x']) + 403.397) < 1e-9, _h_ts2)
-# 源码：grab1_ts1 带 prehook_x 并透传 recognition2_ts1；platform_Yarn 按 slanting+钩号 26~31 传 -40
+# 源码：grab1_ts1 带 prehook_x 并透传 recognition2_ts1；platform_Yarn 按 slanting+钩号 26~31 传 -20
 _as15 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
 check('源码: recognition2_ts1 增加 prehook_x=0.0 且 vector4.x = round(-403.397 + float(prehook_x), 3)',
       'def recognition2_ts1(self,vector,euler,vector1,euler1,limitH1,limitH2,parameter3,prehook_x=0.0):' in _as15
@@ -2165,7 +2171,7 @@ check('源码: recognition2_ts1 增加 prehook_x=0.0 且 vector4.x = round(-403.
 check('源码: grab1_ts1 增加 prehook_x 并传给 recognition2_ts1',
       'def grab1_ts1 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3,prehook_x=0.0):' in _as15
       and 'self.recognition2_ts1(vector1,euler1,vector2,euler2,limitH1,limitH2,parameter3,prehook_x)' in _as15)
-check('源码: platform_Yarn 仅 hook_kind==slanting 且 useHook[number_3] 在 26~31 时 prehook_x_low=-40，并传给 grab1_ts1',
+check('源码: platform_Yarn 仅 hook_kind==slanting 且 useHook[number_3] 在 26~31 时 prehook_x_low=-20，并传给 grab1_ts1',
       "if hook_kind == 'slanting':" in _as15 and 'if int(useHook[number_3]) in LOWER_PREHOOK_X_HOOKS:' in _as15
       and 'prehook_x_low = LOWER_PREHOOK_X_SHIFT' in _as15
       and 'self.grab1_ts1(vector300,euler300,grab_point,euler11,gua_long,approach_euler, gua_short,grab_euler,vector,euler,limitH1,limitH2,parameter3,prehook_x_low)' in _as15)
@@ -2177,6 +2183,93 @@ check('源码: 上钩 grab1_ts 路径与 PREHOOK_X_BY_HOOK 未受影响',
 check('ActionSingle 已同步 deploy 且部署目录仅 6 个 .py',
       open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read()
       and len([f for f in os.listdir(os.path.join(_HERE, 'deploy')) if f.endswith('.py')]) == 6)
+
+print('\n=========== X16: 26~31 腕部跳过修复（active_hook_id 真正传到 ScaraDriver） + 26~31 上钩加深 + 下钩改 -2cm ===========')
+# 16.1 端到端：用 SingleAction.executionStep(typeID==19) 走一遍，验证 scara.active_hook_id 被设为 27，
+#       然后 ScaraDriver.WayPointEx3 对 J5=-84.7 的翻转支不再重算（26~31 跳过腕部切换）。
+import ast as _ast16
+_tree16 = _ast16.parse(open(ActionSingle.__file__, encoding='utf-8').read())
+_exec16 = next(n for n in next(c for c in _tree16.body if isinstance(c, _ast16.ClassDef) and c.name == 'SingleAction').body
+               if isinstance(n, _ast16.FunctionDef) and n.name == 'executionStep')
+_locals16 = {n.id for n in _ast16.walk(_exec16) if isinstance(n, _ast16.Name) and isinstance(n.ctx, _ast16.Store)}
+_used16 = [n.id for n in _ast16.walk(_exec16) if isinstance(n, _ast16.Name) and isinstance(n.ctx, _ast16.Load)]
+check('executionStep 不再引用未定义局部名 useHook / number_3（此前 NameError 被吞、active_hook_id 恒 None）',
+      'useHook' not in _used16 and 'number_3' not in _used16 and 'useHook' not in _locals16 and 'number_3' not in _locals16,
+      (_used16.count('useHook'), _used16.count('number_3')))
+
+# 16.2 用假 scara 执行 typeID==19：active_use_hook=[27,26], active_hook_idx=0 → active_hook_id=27
+class _RecScara:
+    def __init__(self): self.active_hook_id = None; self.calls = []
+    def WayPointEx3(self, link):
+        self.calls.append(self.active_hook_id); return True
+_sa16 = make_sa(ActionSingle.SingleAction)
+_sa16.active_use_hook = [27, 26]; _sa16.active_hook_idx = 0
+_sc16 = _RecScara(); _sa16.scara = _sc16
+_sa16.sc_other = None
+for _lnk in [{'State': True, 'typeID': 19, 'pos': '0,-460,520,0,90,-180', 'pos1': []}]:
+    _sa16.executionStep(_lnk)
+check('executionStep(typeID==19): active_use_hook=[27,26], idx=0 → scara.active_hook_id=27 并调用 WayPointEx3',
+      _sc16.calls == [27], _sc16.calls)
+_sa16.active_hook_idx = 1
+_sa16.executionStep({'State': True, 'typeID': 19, 'pos': '0,-460,520,0,90,-180', 'pos1': []})
+check('idx=1 → scara.active_hook_id=26', _sc16.calls == [27, 26], _sc16.calls)
+_sa16.active_hook_idx = 5
+_sa16.executionStep({'State': True, 'typeID': 19, 'pos': '0,-460,520,0,90,-180', 'pos1': []})
+check('idx 越界 → scara.active_hook_id=None（不误跳过翻转保护）', _sc16.calls == [27, 26, None], _sc16.calls)
+
+# 16.3 端到端结合：27 号钩 J5=-84.7 原解，ScaraDriver 不再重算（active_hook_id=27）
+_sc27 = FakeScara(fail_targets=set()); _sc27.squeue = HookQueue(_sc27)
+_sc27.active_hook_id = 27
+_sc27.ik_replies = [b'GetInverseKin,OK,-167.785,7.275,92.628,-9.438,-84.700,-61.750,;',
+                    b'GetInverseKin,OK,-167.785,7.275,92.628,-189.438,84.700,-61.750,;']
+_l27 = {'pos': '-423.397,-124.056,944,5,8,-50', 'pos1': [-167.0, 11.0, 96.0, -189.0, 84.0, -62.0]}
+_ok27 = _sc27.WayPointEx3(_l27)
+check('27 号钩(active_hook_id=27) J5=-84.7 → 沿用控制器原解、只发 1 次逆解、不出现 腕部翻转已纠正',
+      _ok27 is True and len(_sc27.sent) == 1 and abs(_l27['pos1'][4] - (-84.7)) < 1e-9
+      and _sc27.last_ik_fail is None, (_ok27, len(_sc27.sent), _l27['pos1']))
+# 对照：同一 J5=-84.7 但 active_hook_id=None（如非挂纱/非特殊组）→ 仍走原翻转重算
+_sc27b = FakeScara(fail_targets=set()); _sc27b.squeue = HookQueue(_sc27b)
+_sc27b.active_hook_id = None
+_sc27b.ik_replies = [b'GetInverseKin,OK,-167.785,7.275,92.628,-9.438,-84.700,-61.750,;',
+                     b'GetInverseKin,OK,-167.785,7.275,92.628,-189.438,84.700,-61.750,;']
+_l27b = {'pos': '-423.397,-124.056,944,5,8,-50', 'pos1': [-167.0, 11.0, 96.0, -189.0, 84.0, -62.0]}
+_ok27b = _sc27b.WayPointEx3(_l27b)
+check('对照: active_hook_id=None 时同 J5=-84.7 仍按原逻辑重算正常支(+84.7)（其它钩号/非挂纱不受影响）',
+      _ok27b is True and len(_sc27b.sent) == 2 and abs(_l27b['pos1'][4] - 84.7) < 1e-9)
+
+# 16.4 26~31 上钩插入深度加深 +15mm（level only），下钩不受影响
+_sa16b = make_sa(ActionSingle.SingleAction)
+_hl16 = np.array([0.0, 0.0, 0.0]); _hs16 = np.array([165.0, 0.0, 0.0]); _p0_16 = np.array([165.0, 0.0, 0.0])
+for _hid in (26, 27, 28, 29, 30, 31):
+    _p, _inf = _sa16b.hook_insert_target(_hl16, _hs16, _p0_16, 'level', hook_id=_hid)
+    check('上钩 %d level: bias=+15 → 挂点距 hook_long=180mm（原165，+15mm）' % _hid,
+          abs(_inf['bias'] - 15.0) < 1e-9 and abs(_inf['depth_from_long'] - 180.0) < 1e-9
+          and np.allclose(_p, [180.0, 0.0, 0.0]), (_inf['bias'], _inf['depth_from_long']))
+# 下钩 26~31：仍只吃 slanting -40（不加 +15）
+_p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=31)
+check('下钩 31 slanting: bias 仍为 -40（不叠加 +15）→ 挂点距 hook_long=170mm',
+      abs(_inf['bias'] + 40.0) < 1e-9 and abs(_inf['depth_from_long'] - 170.0) < 1e-9, (_inf['bias'], _inf['depth_from_long']))
+# 22 号上钩仍 +10
+_p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), 'level', hook_id=22)
+check('22 号上钩 level: bias 仍 +10 → 205mm', abs(_inf['bias'] - 10.0) < 1e-9 and abs(_inf['depth_from_long'] - 205.0) < 1e-9)
+# 普通上钩 20 / 普通下钩 61 不受影响
+_p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), 'level', hook_id=20)
+check('普通上钩 20 level: bias 0 → 195mm 不变', abs(_inf['bias']) < 1e-9 and abs(_inf['depth_from_long'] - 195.0) < 1e-9)
+_p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), 'slanting', hook_id=61)
+check('普通下钩 61 slanting: bias -40 → 160mm 不变', abs(_inf['bias'] + 40.0) < 1e-9 and abs(_inf['depth_from_long'] - 160.0) < 1e-9)
+
+# 16.5 下钩高位点 -20mm：用 recognition2_ts1(prehook_x=-20) 实际算
+_p16 = _sa15.recognition2_ts1(np.array([66.0, -382.0, 100.0]), {'u': 0, 'v': 90, 'w': 0},
+                              np.array([-278.974, -155.841, 913.857]), {'u': 0, 'v': 12.604, 'w': -3.341}, *_K15, -20.0)['poss']
+_h16 = None
+for _p in _p16:
+    if abs(float(_p['z']) - 944.0) < 1e-6 and abs(float(_p['y']) + 124.056) < 1e-6:
+        _h16 = _p; break
+check('下钩 -2cm: recognition2_ts1(prehook_x=-20) 高位点 x=-423.397（原 -403.397 −20mm）',
+      _h16 is not None and abs(float(_h16['x']) + 423.397) < 1e-9, _h16)
+check('源码: LOWER_PREHOOK_X_SHIFT 已改为 -20.0（不再 -40.0）',
+      "LOWER_PREHOOK_X_SHIFT = -20.0" in open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+      and 'LOWER_PREHOOK_X_SHIFT = -40.0' not in open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n'))
 
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]

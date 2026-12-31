@@ -84,6 +84,12 @@ HOOK_INSERT_BIAS = {
 # 2026-12-26 现场反馈 22 号上钩挂太浅纱锭掉出 → 22 号单独多插 10mm（实际直线进给 195 → 205mm）。
 HOOK_INSERT_BIAS_BY_HOOK = {
     22: 10.0,
+    26: 15.0,
+    27: 15.0,
+    28: 15.0,
+    29: 15.0,
+    30: 15.0,
+    31: 15.0,
 }
 
 # 下挂钩 slanting 视觉 start.z 历史基线（logs.zip 12/03~12/26 共1318条识别统计中位数），
@@ -152,8 +158,9 @@ PREHOOK_X_BY_HOOK = {
 }
 # 2026-12-31 现场：26~31 特殊组下挂钩(slanting)上纱时纱锭撞到纱钩，要求机械臂抬上去后、
 # 到挂钩前的高位点（grab1_ts1 -> recognition2_ts1 的 vector4，原 [-403.397,-124.056,944]）
-# 再往世界 X−移动 4cm（-40mm）。仅作用于 26~31 的下钩；上钩/其它钩号/QR 拍照路径不变。
-LOWER_PREHOOK_X_SHIFT = -40.0
+# 再往世界 X−移动。初版 -40mm；现场反馈 -4cm 太多，改为 -2cm（-20mm）→ 高位点 x=-423.397。
+# 仅作用于 26~31 的下钩；上钩/其它钩号/QR 拍照路径不变。
+LOWER_PREHOOK_X_SHIFT = -20.0
 LOWER_PREHOOK_X_HOOKS = (26, 27, 28, 29, 30, 31)
 HOOK_INSERT_SPEED = 600         # 最终插入段直线速度 mm/s（原 1000；12.23 现场由 200 调到 600；范围 0<值<=2000）
 # ===== 下挂钩(slanting)挂纱横向补偿：世界坐标系 Y 方向偏移(mm) =====
@@ -445,7 +452,10 @@ class SingleAction(threading.Thread):
         gua_short = np.array(gua_short, dtype=float)
         bias = float(HOOK_INSERT_BIAS.get(hook_kind, 0.0))
         if hook_id is not None:
-            bias += float(HOOK_INSERT_BIAS_BY_HOOK.get(int(hook_id), 0.0))
+            # HOOK_INSERT_BIAS_BY_HOOK 只对上钩(level)生效（26~31 的 +15 仅用于上钩；下钩仍只按 slanting -40）
+            _hid = int(hook_id)
+            if hook_kind == 'level' or _hid == 22:
+                bias += float(HOOK_INSERT_BIAS_BY_HOOK.get(_hid, 0.0))
         d = hook_short - hook_long
         axis_len = float(np.linalg.norm(d))
         if abs(bias) > 1e-9 and axis_len > 1e-6:
@@ -756,9 +766,16 @@ class SingleAction(threading.Thread):
                 
    # 连贯动作的世界转关节
         if link['typeID'] == 19:
-            # 让 ScaraDriver 知道当前挂纱钩号：26~31 特殊组腕部翻转临界切换直接拦截
+            # 让 ScaraDriver 知道当前挂纱钩号：26~31 特殊组完全跳过腕部切换（沿用控制器原解）。
+            # 注意：useHook / number_3 是 _platform_Yarn_impl 的局部变量，executionStep 里不可见，
+            # 必须读实例属性 active_use_hook / active_hook_idx（此前用局部名导致 NameError 被吞、恒为 None）。
             try:
-                self.scara.active_hook_id = useHook[number_3] if (number_3 < len(useHook)) else None
+                _uh = getattr(self, 'active_use_hook', None)
+                _hi = getattr(self, 'active_hook_idx', None)
+                if _uh is not None and _hi is not None and 0 <= int(_hi) < len(_uh):
+                    self.scara.active_hook_id = _uh[int(_hi)]
+                else:
+                    self.scara.active_hook_id = None
             except Exception:
                 self.scara.active_hook_id = None
             link['pos1'] = config.currentaxle
@@ -1379,6 +1396,9 @@ class SingleAction(threading.Thread):
                     number_5_2 = 0
                     number_5_3 = 0              # 上挂钩同位置重复识别次数
                     upperHook_samples = []      # 上挂钩多次识别结果缓存
+                    # 当前挂纱钩号表 / 下标（供 executionStep(typeID 19) 同步给 ScaraDriver 做 26~31 跳过腕部切换）
+                    self.active_use_hook = []
+                    self.active_hook_idx = 0
                     action2 = 1
                     limitH1 = 9999999
                     limitH2 = parameter3+400
@@ -1480,7 +1500,10 @@ class SingleAction(threading.Thread):
                                     break
 
                     useHook = result[2]
-                    # 挂纱任务开始即把钩号表传给 ScaraDriver（供 26~31 特殊组腕部翻转拦截判定）
+                    # 挂纱任务开始即把钩号表 / 当前钩下标存到实例，供 executionStep(typeID 19) 同步给 ScaraDriver
+                    # （executionStep 无法直接访问本函数的局部 useHook/number_3）
+                    self.active_use_hook = list(useHook)
+                    self.active_hook_idx = number_3
                     try:
                         self.scara.active_use_hook = list(useHook)
                     except Exception:
@@ -1900,6 +1923,9 @@ class SingleAction(threading.Thread):
                     
             if action2 == 6:#识别单个纱锭
                 if self.getStep() == False: 
+                    # 每次开始下一颗纱锭前，把当前钩号下标同步给实例属性（typeID 19 的 WayPointEx3 读它）
+                    self.active_hook_idx = number_3
+                    self.active_use_hook = list(useHook)
                     if number_3  < len(useHook):
                         if self.number_30  < len(self.grabs50):
                             vector30 = [-29,-668]
@@ -1960,6 +1986,8 @@ class SingleAction(threading.Thread):
                         
             if action2 == 7:#上纱动作
                 if self.getStep() == False: 
+                    self.active_hook_idx = number_3
+                    self.active_use_hook = list(useHook)
                     if len(self.idantResult.Grab) == 0:
                         # 该点未识别到纱锭, 跳过这个位置继续下一个, 避免 Grab[0] 越界
                         config.log.logger.info("上纱: 该位置未识别到纱锭, 跳过 number_30={}".format(self.number_30))
@@ -2123,6 +2151,7 @@ class SingleAction(threading.Thread):
                             hookList.append(useHook[number_3])
                             self.number_30 += 1
                             number_3 += 1
+                            self.active_hook_idx = number_3
                             
                             action2 = 6
                         else :
@@ -2197,6 +2226,7 @@ class SingleAction(threading.Thread):
                             hookList.append(useHook[number_3])
                             self.number_30 += 1
                             number_3 += 1
+                            self.active_hook_idx = number_3
                             
                             del self.grabs51[-1]
                             config.log.logger.info("上纱剩余纱锭"+":"+str(self.grabs51))
