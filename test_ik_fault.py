@@ -217,7 +217,7 @@ check('下挂钩 gua_long 世界 Y 减 10mm、X/Z 不变', abs((gl61_2 - gl61_0)
 check('下挂钩 gua_short 世界 Y 减 10mm、X/Z 不变', abs((gs61_2 - gs61_1)[1] + 10.0) < 1e-9 and abs((gs61_2 - gs61_1)[0]) < 1e-12 and abs((gs61_2 - gs61_1)[2]) < 1e-12)
 check('整体平移: 两点间距不变(200.000mm)', abs(np.linalg.norm(gs61_2 - gl61_2) - np.linalg.norm(gs61_1 - gl61_0)) < 1e-9)
 check('整体平移: 插入方向不变', np.allclose((gs61_2 - gl61_2) / np.linalg.norm(gs61_2 - gl61_2), (gs61_1 - gl61_0) / np.linalg.norm(gs61_1 - gl61_0)))
-check('下挂钩插入深度修正(-40mm)生效: 挂点距 hook_long=170mm', abs(ins61['depth_from_long'] - 170.0) < 1e-9 and abs(ins61['bias'] + 40.0) < 1e-9)
+check('下挂钩插入深度修正(-50mm)生效: 挂点距 hook_long=160mm（原 -40/170mm，再往外退1cm）', abs(ins61['depth_from_long'] - 160.0) < 1e-9 and abs(ins61['bias'] + 50.0) < 1e-9)
 # 上挂钩(level)：完全不偏移
 gl60_0 = np.array([-444.02796746, -244.55542762, 1266.48142325]); gs60_0 = np.array([-175.002047, -233.48575449, 1197.95867003])
 gl60_1, gs60_1, off60 = sa_off.apply_hook_hang_offset(gl60_0, gs60_0, 'level')
@@ -428,16 +428,16 @@ def _insert_feed(axis_len, tl_x, ts_x, kind):
 
 _d_new, _ax_new, _info_new = _insert_feed(210.0, 352.37762647, 322.37762647, 'slanting')
 print('  特殊组[26..31]下钩(29/31) 新离线: 直线进给=%.3fmm 沿d=%.3fmm info=%s' % (_d_new, _ax_new, _info_new))
-check('特殊组下钩(29/31) 用短端322.377后最后一段直线进给=200.000mm', abs(_d_new - 200.0) < 1e-6 and abs(_ax_new - 200.0) < 1e-6, _d_new)
-check('特殊组下钩的日志口径为 轴距210 / 修正-40 / 挂点距hook_long170', abs(_info_new['axis_len'] - 210.0) < 1e-9 and abs(_info_new['bias'] + 40.0) < 1e-9 and abs(_info_new['depth_from_long'] - 170.0) < 1e-9, _info_new)
+check('特殊组下钩(29/31) 用短端322.377后最后一段直线进给=200.000mm（G 段构造：无 hook_id 叠加，仅公共 bias；2026-12-31 改 -50 后实际为 190mm，见 X20）', abs(_d_new - 190.0) < 1e-6 and abs(_ax_new - 190.0) < 1e-6, _d_new)
+check('特殊组下钩的日志口径为 轴距210 / 修正-50 / 挂点距hook_long160（G 段无 hook_id 叠加）', abs(_info_new['axis_len'] - 210.0) < 1e-9 and abs(_info_new['bias'] + 50.0) < 1e-9 and abs(_info_new['depth_from_long'] - 160.0) < 1e-9, _info_new)
 
 _d_norm, _ax_norm, _info_norm = _insert_feed(210.0, 342.37762647, 312.37762647, 'slanting')
 print('  普通下钩(如61号) 对照: 直线进给=%.3fmm 沿d=%.3fmm info=%s' % (_d_norm, _ax_norm, _info_norm))
-check('普通下钩(长342.377/短312.377, bias-40) 直线进给=200.000mm，特殊组下钩已与其相同', abs(_d_norm - 200.0) < 1e-6 and abs(_d_new - _d_norm) < 1e-6, _d_norm)
+check('普通下钩(长342.377/短312.377, 公共 bias=-50) 直线进给=190.000mm，特殊组下钩(G 段无 hook_id)与其相同', abs(_d_norm - 190.0) < 1e-6 and abs(_d_new - _d_norm) < 1e-6, _d_norm)
 
 _d_old, _ax_old, _ = _insert_feed(210.0, 352.37762647, 342.37762647, 'slanting')
 print('  特殊组下钩改前(短端342.377): 直线进给=%.3fmm → 改后 %.3fmm (+%.1fmm)' % (_d_old, _d_new, _d_new - _d_old))
-check('特殊组下钩旧短端342.377+bias-40 进给180mm，第20节改短端322.377后200mm(+20mm)', abs(_d_old - 180.0) < 1e-6 and abs(_d_new - _d_old - 20.0) < 1e-6, (_d_old, _d_new))
+check('特殊组下钩旧短端342.377+公共bias-40 进给180mm，第20节改短端322.377后200mm(+20mm)；本次公共改-50后对应旧/新短端为170/190mm', abs(_d_old - 170.0) < 1e-6 and abs(_d_new - _d_old - 20.0) < 1e-6, (_d_old, _d_new))
 
 _d_up_old, _ax_up_old, _info_up_old = _insert_feed(165.0, 352.37762647, 342.37762647, 'level')
 print('  特殊组上钩(30/26/28) 改前(长端352.377/短端342.377): 直线进给=%.3fmm' % _d_up_old)
@@ -1354,10 +1354,10 @@ check('大角度翻转 J5=-131.9° 仍直接拦截：返回 False、报 20031、
 
 # 用户明确要求的参数保留：PLACE_FIXED(11/12)、bias -40、下排优先；第2次看托盘 Y 现场最新为 601（ActionSingle）
 for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
-    check('%s.PLACE_FIXED 保留最新 11/12 号坐标且 bias=-40' % tag,
+    check('%s.PLACE_FIXED 保留最新 11/12 号坐标且 slanting bias 为 %s' % (tag, -50.0 if tag == 'ActionSingle' else -40.0),
           mod.PLACE_FIXED[10] == (139.16, -379.16, 130.0, 0.0, 90.0, -180.0)
           and mod.PLACE_FIXED[11] == (369.16, -369.16, 130.0, 0.0, 90.0, -180.0)
-          and mod.HOOK_INSERT_BIAS['slanting'] == -40.0)
+          and mod.HOOK_INSERT_BIAS['slanting'] == (-50.0 if tag == 'ActionSingle' else -40.0))
 print('\n=========== X: 第2次看 AGV 托盘往中间多移（2026-12-25：Y 531→581；2026-12-31：再 +2cm→601，仅 ActionSingle） ===========')
 for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
     s_x = open(mod.__file__, encoding='utf-8').read().replace('\r\n', '\n')
@@ -1551,8 +1551,8 @@ for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSing
     else:
         check('%s(归档) HOOK_INSERT_BIAS_BY_HOOK 仍为 {22: 10.0}' % tag,
               getattr(mod, 'HOOK_INSERT_BIAS_BY_HOOK', None) == {22: 10.0})
-    check('%s 公共 HOOK_INSERT_BIAS 未变（slanting=-40, level=0）' % tag,
-          mod.HOOK_INSERT_BIAS == {'slanting': -40.0, 'level': 0.0})
+    check('%s 公共 HOOK_INSERT_BIAS（slanting=%s, level=0）' % (tag, -50.0 if tag == 'ActionSingle' else -40.0),
+          mod.HOOK_INSERT_BIAS == ({'slanting': -50.0, 'level': 0.0} if tag == 'ActionSingle' else {'slanting': -40.0, 'level': 0.0}))
     sa_h = make_sa(mod.SingleAction)
     hl = np.array([0.0, 0.0, 0.0]); hs = np.array([165.0, 0.0, 0.0])   # 轴距165mm，沿X插入
     p0 = np.array([165.0, 0.0, 0.0])   # 原挂点（bias=0）
@@ -1562,9 +1562,10 @@ for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSing
     check('%s 22号 level 多插 10mm（挂点距hook_long=175mm）' % tag,
           info22['bias'] == 10.0 and abs(info22['depth_from_long'] - 175.0) < 1e-6
           and np.allclose(p22, [175.0, 0.0, 0.0]), info22)
-    check('%s 20号 level / 23号 slanting 不受影响（分别0 / -40）' % tag,
+    _b23 = -50.0 if tag == 'ActionSingle' else -40.0
+    check('%s 20号 level / 23号 slanting 只吃公共 bias（分别0 / %s）' % (tag, _b23),
           info20['bias'] == 0.0 and np.allclose(p20, p0)
-          and info23['bias'] == -40.0 and abs(info23['depth_from_long'] - 125.0) < 1e-6,
+          and info23['bias'] == _b23 and abs(info23['depth_from_long'] - (165.0 + _b23)) < 1e-6,
           (info20['bias'], info23['bias']))
     src_h = open(mod.__file__, encoding='utf-8').read().replace('\r\n', '\n')
     check('%s hook_insert_target 调用处传入 useHook[number_3]' % tag,
@@ -2264,16 +2265,16 @@ for _hid in (26, 27, 28, 29, 30, 31):
     check('上钩 %d level: bias=+15 → 挂点距 hook_long=180mm（原165，+15mm）' % _hid,
           abs(_inf['bias'] - 15.0) < 1e-9 and abs(_inf['depth_from_long'] - 180.0) < 1e-9
           and np.allclose(_p, [180.0, 0.0, 0.0]), (_inf['bias'], _inf['depth_from_long']))
-# 下钩 26~31：26~31 的 +15 现在也叠加到 slanting 上 → bias -40 + 15 = -25 → 挂点距 hook_long 170 → 185mm
+# 下钩 26~31：26~31 的 +15 也叠加到 slanting 上；公共 slanting 2026-12-31 改 -50 后：bias -50 + 15 = -35 → 挂点距 hook_long 210-35=175mm
 for _hid in (26, 27, 28, 29, 30, 31):
     _p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=_hid)
-    check('下钩 %d slanting: bias -40+15=-25 → 挂点距 hook_long=185mm（多插15mm，行程215mm）' % _hid,
-          abs(_inf['bias'] + 25.0) < 1e-9 and abs(_inf['depth_from_long'] - 185.0) < 1e-9
-          and np.allclose(_p, [185.0, 0.0, 0.0]), (_inf['bias'], _inf['depth_from_long']))
-# 普通下钩 23 号（不在 26~31 表里）仍只吃公共 slanting -40
+    check('下钩 %d slanting: bias -50+15=-35 → 挂点距 hook_long=175mm（原 -40+15=-25 → 185mm，再往外退1cm）' % _hid,
+          abs(_inf['bias'] + 35.0) < 1e-9 and abs(_inf['depth_from_long'] - 175.0) < 1e-9
+          and np.allclose(_p, [175.0, 0.0, 0.0]), (_inf['bias'], _inf['depth_from_long']))
+# 普通下钩 23 号（不在 26~31 表里）只吃公共 slanting -50
 _p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=23)
-check('普通下钩 23 slanting: bias 仍 -40 → 挂点距 hook_long=170mm（不受 26~31 影响）',
-      abs(_inf['bias'] + 40.0) < 1e-9 and abs(_inf['depth_from_long'] - 170.0) < 1e-9, (_inf['bias'], _inf['depth_from_long']))
+check('普通下钩 23 slanting: bias 只吃公共 -50 → 挂点距 hook_long=160mm（不受 26~31 影响）',
+      abs(_inf['bias'] + 50.0) < 1e-9 and abs(_inf['depth_from_long'] - 160.0) < 1e-9, (_inf['bias'], _inf['depth_from_long']))
 # 22 号上钩仍 +10
 _p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), 'level', hook_id=22)
 check('22 号上钩 level: bias 仍 +10 → 205mm', abs(_inf['bias'] - 10.0) < 1e-9 and abs(_inf['depth_from_long'] - 205.0) < 1e-9)
@@ -2281,7 +2282,7 @@ check('22 号上钩 level: bias 仍 +10 → 205mm', abs(_inf['bias'] - 10.0) < 1
 _p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), 'level', hook_id=20)
 check('普通上钩 20 level: bias 0 → 195mm 不变', abs(_inf['bias']) < 1e-9 and abs(_inf['depth_from_long'] - 195.0) < 1e-9)
 _p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), 'slanting', hook_id=61)
-check('普通下钩 61 slanting: bias -40 → 160mm 不变', abs(_inf['bias'] + 40.0) < 1e-9 and abs(_inf['depth_from_long'] - 160.0) < 1e-9)
+check('普通下钩 61 slanting: 公共 bias -50 → 200-50=150mm（原 -40 → 160mm）', abs(_inf['bias'] + 50.0) < 1e-9 and abs(_inf['depth_from_long'] - 150.0) < 1e-9)
 
 # 16.5 下钩高位点 -20mm：用 recognition2_ts1(prehook_x=-20) 实际算
 _p16 = _sa15.recognition2_ts1(np.array([66.0, -382.0, 100.0]), {'u': 0, 'v': 90, 'w': 0},
@@ -2350,6 +2351,44 @@ check('归档 ActionSingle_fan.py 未同步：第1次仍 [0,341,730]、第2次�
       and 'vector4 = [0,581,730]' in open(ActionSingle_fan.__file__, encoding='utf-8').read().replace('\r\n', '\n'))
 check('deploy/ActionSingle.py 与 extracted/ActionSingle.py 逐字节一致',
       open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read())
+
+print('\n=========== X20: 上纱下钩进太深 → 公共 HOOK_INSERT_BIAS[slanting] -40→-50（下钩整体往外退 1cm；上钩/其它不变） ===========')
+_sa20 = make_sa(ActionSingle.SingleAction)
+_as20 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('ActionSingle.HOOK_INSERT_BIAS == {slanting: -50.0, level: 0.0}（相对上一版 -40 再往后退 10mm）',
+      ActionSingle.HOOK_INSERT_BIAS == {'slanting': -50.0, 'level': 0.0}, ActionSingle.HOOK_INSERT_BIAS)
+check('源码 slanting 赋值为 -50.0、不再有 -40.0 的 slanting 赋值行；level 仍 0.0',
+      "    'slanting': -50.0," in _as20 and "    'slanting': -40.0," not in _as20 and "    'level':     0.0," in _as20)
+# 普通下钩（轴距 210，如 61 号，不带钩号附加）→ 210-50=160mm（原 210-40=170mm）
+_p, _inf = _sa20.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=61)
+check('普通下钩 61(轴距210): bias -50 → 挂点距 hook_long=160mm（原 170mm，少插 10mm）',
+      abs(_inf['bias'] + 50.0) < 1e-9 and abs(_inf['depth_from_long'] - 160.0) < 1e-9 and np.allclose(_p, [160.0, 0.0, 0.0]),
+      (_inf['bias'], _inf['depth_from_long']))
+# 无 hook_id（保守调用）也吃公共 -50
+_p, _inf = _sa20.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), np.array([200.0, 0.0, 0.0]), 'slanting')
+check('不传 hook_id 的 slanting 同样只按公共 -50 → 200-50=150mm', abs(_inf['bias'] + 50.0) < 1e-9 and abs(_inf['depth_from_long'] - 150.0) < 1e-9)
+# 26~31 下钩：公共 -50 + 钩号 +15 = -35 → 210-35=175mm（上一版 -25 → 185mm）
+for _hid in (26, 27, 28, 29, 30, 31):
+    _p, _inf = _sa20.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=_hid)
+    check('下钩 %d slanting: bias -50+15=-35 → 挂点距 hook_long=175mm（原 185mm，少插 10mm）' % _hid,
+          abs(_inf['bias'] + 35.0) < 1e-9 and abs(_inf['depth_from_long'] - 175.0) < 1e-9 and np.allclose(_p, [175.0, 0.0, 0.0]),
+          (_inf['bias'], _inf['depth_from_long']))
+# 上钩不受影响：level 公共仍 0；26~31 level 仍 +15→180mm；22 level 仍 +10→205；20 level 0→195
+for _hid in (26, 27, 28, 29, 30, 31):
+    _p, _inf = _sa20.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([165.0, 0.0, 0.0]), np.array([165.0, 0.0, 0.0]), 'level', hook_id=_hid)
+    check('上钩 %d level 不受本次影响: bias +15 → 挂点距 hook_long=180mm' % _hid,
+          abs(_inf['bias'] - 15.0) < 1e-9 and abs(_inf['depth_from_long'] - 180.0) < 1e-9, (_inf['bias'], _inf['depth_from_long']))
+_p, _inf = _sa20.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), 'level', hook_id=22)
+check('22 号上钩 level 仍 +10 → 205mm（不受 slanting 改动影响）', abs(_inf['bias'] - 10.0) < 1e-9 and abs(_inf['depth_from_long'] - 205.0) < 1e-9)
+_p, _inf = _sa20.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), 'level', hook_id=20)
+check('普通上钩 20 level 仍 0 → 195mm（不受 slanting 改动影响）', abs(_inf['bias']) < 1e-9 and abs(_inf['depth_from_long'] - 195.0) < 1e-9)
+check('HOOK_INSERT_BIAS_BY_HOOK 未动：仍 {22: 10.0, 26..31: 15.0}',
+      ActionSingle.HOOK_INSERT_BIAS_BY_HOOK == {22: 10.0, 26: 15.0, 27: 15.0, 28: 15.0, 29: 15.0, 30: 15.0, 31: 15.0})
+check('只改公共 slanting：hook_insert_target 叠加逻辑未变（bias = HOOK_INSERT_BIAS[kind] + BY_HOOK[id]）',
+      'bias = float(HOOK_INSERT_BIAS.get(hook_kind, 0.0))' in _as20 and 'bias += float(HOOK_INSERT_BIAS_BY_HOOK.get(_hid, 0.0))' in _as20)
+check('归档 ActionSingle_fan.py 未同步（slanting 仍 -40.0）且 deploy 与 extracted 一致',
+      ActionSingle_fan.HOOK_INSERT_BIAS == {'slanting': -40.0, 'level': 0.0}
+      and open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read())
 
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
