@@ -1127,6 +1127,7 @@ _r4 = _fake4._waypoint_speed_fallback(lambda v: 'WayPoint2,0,%s,;' % v, 100.0, '
 check('非 20018 故障码(10017)不重试、直接失败', _r4 is False and len(_cmds4) == 1)
 
 print('\n=========== T: PLACE_FIXED 纱锭放置位置表 ===========')
+# 2026-12-31 14:xx 现场新表：第 9 项 Y -579.16 → -574.16（+5mm），其余 11 项不变；归档 ActionSingle_fan.py 未同步（旧表）
 EXPECTED_PLACE = [
     (-240.00, -820.00, 145, 0.0, 90.0,  -90.0),
     ( -15.00, -820.00, 130.0, 0.0, 90.0,  -90.0),
@@ -1136,18 +1137,32 @@ EXPECTED_PLACE = [
     ( 210.00, -620.00, 130.0, 0.0, 90.0,  -90.0),
     (-394.16, -579.16, 145, 0.0, 90.0,    0.0),
     (-164.16, -579.16, 130.0, 0.0, 90.0,    0.0),
-    ( 354.16, -579.16, 130.0, 0.0, 90.0, -180.0),
+    ( 354.16, -574.16, 130.0, 0.0, 90.0, -180.0),
     (-394.16, -369.16, 145, 0.0, 90.0,    0.0),
     ( 139.16, -379.16, 130.0, 0.0, 90.0, -180.0),
     ( 369.16, -369.16, 130.0, 0.0, 90.0, -180.0),
 ]
+OLD_PLACE_PRE_20261231B = [tuple(p) for p in [
+    (-240.00, -820.00, 145, 0.0, 90.0,  -90.0), ( -15.00, -820.00, 130.0, 0.0, 90.0,  -90.0),
+    ( 210.00, -820.00, 130.0, 0.0, 90.0,  -90.0), (-240.00, -620.00, 145, 0.0, 90.0,  -90.0),
+    ( -15.00, -620.00, 130.0, 0.0, 90.0,  -90.0), ( 210.00, -620.00, 130.0, 0.0, 90.0,  -90.0),
+    (-394.16, -579.16, 145, 0.0, 90.0,    0.0), (-164.16, -579.16, 130.0, 0.0, 90.0,    0.0),
+    ( 354.16, -579.16, 130.0, 0.0, 90.0, -180.0), (-394.16, -369.16, 145, 0.0, 90.0,    0.0),
+    ( 139.16, -379.16, 130.0, 0.0, 90.0, -180.0), ( 369.16, -369.16, 130.0, 0.0, 90.0, -180.0)]]
 for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
-    check('%s.PLACE_FIXED 12 个点与现场给定表逐位一致' % tag,
-          list(mod.PLACE_FIXED) == EXPECTED_PLACE, len(mod.PLACE_FIXED))
+    if tag == 'ActionSingle':
+        check('%s.PLACE_FIXED 12 个点与现场新表逐位一致（第9项 Y=-574.16）' % tag,
+              list(mod.PLACE_FIXED) == EXPECTED_PLACE, len(mod.PLACE_FIXED))
+    else:
+        check('%s(归档) PLACE_FIXED 仍为旧表（第9项 Y=-579.16，未同步）' % tag,
+              list(mod.PLACE_FIXED) == OLD_PLACE_PRE_20261231B, len(mod.PLACE_FIXED))
     check('%s.PLACE_FIXED 全部 6 元组' % tag,
           all(len(p) == 6 for p in mod.PLACE_FIXED))
-check('ActionSingle 与 _fan 的 PLACE_FIXED 一致',
-      list(ActionSingle.PLACE_FIXED) == list(ActionSingle_fan.PLACE_FIXED))
+check('ActionSingle 新表与 _fan 旧表仅在 PLACE_FIXED[8].y 相差 +5mm（-579.16→-574.16）',
+      all(a == b for i, (a, b) in enumerate(zip(ActionSingle.PLACE_FIXED, ActionSingle_fan.PLACE_FIXED)) if i != 8)
+      and ActionSingle.PLACE_FIXED[8][:1] + ActionSingle.PLACE_FIXED[8][2:] == ActionSingle_fan.PLACE_FIXED[8][:1] + ActionSingle_fan.PLACE_FIXED[8][2:]
+      and abs((ActionSingle.PLACE_FIXED[8][1] - ActionSingle_fan.PLACE_FIXED[8][1]) - 5.0) < 1e-9,
+      [(a[1] - b[1]) for a, b in zip(ActionSingle.PLACE_FIXED, ActionSingle_fan.PLACE_FIXED)])
 print('\n=========== U: 方案2 — 大角度腕部翻转直接拦截（防 10017 轴限位） ===========')
 check('ScaraDriver 定义 IK_FLIP_REJECT_J5=-120.0 且保留 IK_FLIP_J5_MIN=0.0',
       ScaraDriver.IK_FLIP_REJECT_J5 == -120.0 and ScaraDriver.IK_FLIP_J5_MIN == 0.0)
@@ -2276,6 +2291,32 @@ check('下钩 -2cm: recognition2_ts1(prehook_x=-20) 高位点 x=-423.397（原 -
 check('源码: LOWER_PREHOOK_X_SHIFT 已改为 -20.0（不再 -40.0）',
       "LOWER_PREHOOK_X_SHIFT = -20.0" in open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
       and 'LOWER_PREHOOK_X_SHIFT = -40.0' not in open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n'))
+
+print('\n=========== X18: ①PLACE_FIXED 第9项 Y +5mm（-579.16→-574.16）②QSD 从 AGV 托盘取纱固定高度降 5mm（30→25） ===========')
+_pl18 = list(ActionSingle.PLACE_FIXED)
+_old18 = [tuple(p) for p in [
+    (-240.00, -820.00, 145, 0.0, 90.0,  -90.0), ( -15.00, -820.00, 130.0, 0.0, 90.0,  -90.0),
+    ( 210.00, -820.00, 130.0, 0.0, 90.0,  -90.0), (-240.00, -620.00, 145, 0.0, 90.0,  -90.0),
+    ( -15.00, -620.00, 130.0, 0.0, 90.0,  -90.0), ( 210.00, -620.00, 130.0, 0.0, 90.0,  -90.0),
+    (-394.16, -579.16, 145, 0.0, 90.0,    0.0), (-164.16, -579.16, 130.0, 0.0, 90.0,    0.0),
+    ( 354.16, -579.16, 130.0, 0.0, 90.0, -180.0), (-394.16, -369.16, 145, 0.0, 90.0,    0.0),
+    ( 139.16, -379.16, 130.0, 0.0, 90.0, -180.0), ( 369.16, -369.16, 130.0, 0.0, 90.0, -180.0)]]
+check('PLACE_FIXED 仅第 9 项(索引8) Y 由 -579.16→-574.16（+5mm），其余 11 项逐项不变',
+      len(_pl18) == 12 and all((a == b) for i, (a, b) in enumerate(zip(_pl18, _old18)) if i != 8)
+      and _pl18[8] == (354.16, -574.16, 130.0, 0.0, 90.0, -180.0),
+      [(a, b) for a, b in zip(_pl18, _old18) if a != b])
+_as18 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('源码 PLACE_FIXED 第9行已为 ( 354.16, -574.16, 130.0, 0.0, 90.0, -180.0)，且不再有旧 Y=-579.16 的第9行',
+      "( 354.16, -574.16, 130.0, 0.0, 90.0, -180.0)" in _as18
+      and "( 354.16, -579.16, 130.0, 0.0, 90.0, -180.0),   # 9" not in _as18)
+check('常量 QSD_AGV_PICK_Z == 25.0（原 30，降 5mm）', ActionSingle.QSD_AGV_PICK_Z == 25.0, ActionSingle.QSD_AGV_PICK_Z)
+check('_tray_platform_impl 取纱点强制高度使用 QSD_AGV_PICK_Z（get_point[2] = QSD_AGV_PICK_Z）',
+      'get_point[2] = QSD_AGV_PICK_Z' in _as18 and 'get_point[2] = 30' not in _as18)
+check('grab1* 上纱抓取高度 grab_point[2] = 100 未受影响（上纱/回收路径不变）',
+      _as18.count('grab_point[2] = 100') == 1 and _as18.count('grab_point[2] = 100') == _as18.count('grab_point[2] = 100'))
+check('deploy/ActionSingle.py 与 extracted/ActionSingle.py 一致；归档 ActionSingle_fan.py 未同步',
+      open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read()
+      and list(ActionSingle_fan.PLACE_FIXED) == _old18)
 
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
