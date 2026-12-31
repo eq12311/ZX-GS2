@@ -1337,23 +1337,30 @@ check('大角度翻转 J5=-131.9° 仍直接拦截：返回 False、报 20031、
       and config.currentaxle == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
       (ok_q4, sc_q4.last_ik_fail))
 
-# 用户明确要求的参数保留：PLACE_FIXED(11/12)、bias -40、下排优先、第2次看托盘 Y=581
+# 用户明确要求的参数保留：PLACE_FIXED(11/12)、bias -40、下排优先；第2次看托盘 Y 现场最新为 601（ActionSingle）
 for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
     check('%s.PLACE_FIXED 保留最新 11/12 号坐标且 bias=-40' % tag,
           mod.PLACE_FIXED[10] == (139.16, -379.16, 130.0, 0.0, 90.0, -180.0)
           and mod.PLACE_FIXED[11] == (369.16, -369.16, 130.0, 0.0, 90.0, -180.0)
           and mod.HOOK_INSERT_BIAS['slanting'] == -40.0)
-print('\n=========== X: 第2次看 AGV 托盘往中间多移 5cm（Y 531→581） ===========')
+print('\n=========== X: 第2次看 AGV 托盘往中间多移（2026-12-25：Y 531→581；2026-12-31：再 +2cm→601，仅 ActionSingle） ===========')
 for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
     s_x = open(mod.__file__, encoding='utf-8').read().replace('\r\n', '\n')
     i_a4 = s_x.index('if action1 == 4:#托盘空满')
     seg_a4 = s_x[i_a4:i_a4 + 1400]
     check('%s 第1次全局识别位仍为 [0,341,730]' % tag, 'vector4 = [0,341,730]' in seg_a4)
-    check('%s 第2次全局识别位已改为 [0,581,730]（往 Y+ 托盘中间 +50mm）' % tag, 'vector4 = [0,581,730]' in seg_a4)
-    check('%s 第2次日志同步标明 Y=581 +50mm' % tag, '托盘识别位(第2次往中间+50mm, Y=581)' in seg_a4)
-check('全工程已无旧的第2次主识别位 vector4 = [0,531,730]',
+    if tag == 'ActionSingle':
+        check('%s 第2次全局识别位为 [0, 601, 730]（再往 Y+ 托盘中间 +2cm：581→601）' % tag,
+              'vector4 = [0, 601, 730]' in seg_a4 and 'vector4 = [0,581,730]' not in seg_a4)
+        check('%s 第2次日志标明 Y=601 +2cm' % tag, '托盘识别位(第2次再往中间+2cm, Y=601)' in seg_a4)
+        check('%s TRAY_2ND_VIEW_Y == 601.0' % tag, getattr(mod, 'TRAY_2ND_VIEW_Y', None) == 601.0)
+    else:
+        check('%s(历史归档) 第2次全局识别位仍为旧版 [0,581,730]（未改）' % tag, 'vector4 = [0,581,730]' in seg_a4)
+check('已无旧的第2次主识别位 vector4 = [0,531,730]',
       all('vector4 = [0,531,730]' not in open(os.path.join(_HERE, 'extracted', n), encoding='utf-8').read().replace('\r\n', '\n')
           for n in ('ActionSingle.py', 'ActionSingle_fan.py')))
+check('ActionSingle 已无旧第2次位 vector4 = [0,581,730]',
+      'vector4 = [0,581,730]' not in open(os.path.join(_HERE, 'extracted', 'ActionSingle.py'), encoding='utf-8').read().replace('\r\n', '\n'))
 print('\n=========== X2: 第2次全局识别后先降高度，再去识别单个纱锭（防高位转关节碰正上方挂钩） ===========')
 for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSingle_fan)]:
     s_x2 = open(mod.__file__, encoding='utf-8').read().replace('\r\n', '\n')
@@ -1365,8 +1372,10 @@ for tag, mod in [('ActionSingle', ActionSingle), ('ActionSingle_fan', ActionSing
     check('%s action1==6(number_3==0) 在调用 single_yarn 之前把 vector300[2] 降为 TRAY_2ND_VIEW_DESCEND_Z+20' % tag,
           'vector300[2] = TRAY_2ND_VIEW_DESCEND_Z + 20.0' in seg6
           and seg6.index('vector300[2] = TRAY_2ND_VIEW_DESCEND_Z + 20.0') < seg6.index('self.single_yarn(vector300,euler300,twice_point,twice_euler[0],limitH1,limitH2)'))
-    check('%s 第2次全局识别位仍为 [0,581,730] 且未改 single_yarn 原函数' % tag,
-          'vector4 = [0,581,730]' in s_x2)
+    _exp_y2 = 601 if tag == 'ActionSingle' else 581
+    _exp_vec = 'vector4 = [0, 601, 730]' if tag == 'ActionSingle' else 'vector4 = [0,581,730]'
+    check('%s 第2次全局识别位仍为 [0,%d,730] 且未改 single_yarn 原函数' % (tag, _exp_y2),
+          _exp_vec in s_x2)
 h_new = ActionSingle_fan.Tmodule.Hcontrast(550.0, 500.0, 9999999, 550.0)
 h_old = ActionSingle_fan.Tmodule.Hcontrast(710.0, 500.0, 9999999, 550.0)
 check('过渡高度数值验证：新路径 Hcontrast(550,500,limitH2=550)=550；原路径 Hcontrast(710,500)=710',
@@ -2090,6 +2099,27 @@ _as13 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n
 check('ActionSingle robotInit 自动使能日志含 electrify 与等待时长说明',
       'enable=0 electrify={}): 自动发送 GrpEnable 使能' in _as13 and 'GRP_ENABLE_WAIT_SEC' in _as13)
 check('ActionSingle 可引用 GRP_ENABLE_WAIT_SEC（from ScaraDriver import *）', hasattr(ActionSingle, 'GRP_ENABLE_WAIT_SEC'))
+
+print('\n=========== X14: 取纱锭托盘第2次全局识别再往托盘中间移 2cm（Y 581→601，仅 ActionSingle） ===========')
+_as14 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('ActionSingle 定义 TRAY_2ND_VIEW_Y = 601.0',
+      getattr(ActionSingle, 'TRAY_2ND_VIEW_Y', None) == 601.0)
+_i4 = _as14.index('if action1 == 4:#托盘空满')
+_seg4 = _as14[_i4:_i4 + 1500]
+check('action1==4 第2次分支 vector4 = [0, 601, 730]（Y 581→601，+20mm；X=0/Z=730 不变）',
+      'vector4 = [0, 601, 730]' in _seg4 and 'vector4 = [0,581,730]' not in _seg4)
+check('第1次识别位 [0,341,730] 与姿态 u=-90,v=90,w=0、相机高度960 调用 object_full 均未变',
+      'vector4 = [0,341,730]' in _seg4 and "_seg4" 
+      and 'object_full(vector300,euler300,vector4,euler4,limitH1,limitH2,parameter3,960)' in _seg4)
+check('第2次识别仍调用 object_full(...,960) 且日志标明 Y=601',
+      'object_full(vector300,euler300,vector4,euler4,limitH1,limitH2,parameter3,960)' in _seg4
+      and '托盘识别位(第2次再往中间+2cm, Y=601)' in _seg4)
+check('托盘补充识别 action1==41 的两个视点 [-60,391,730] / [-60,531,730] 未动',
+      'vector4 = [-60,391,730]' in _as14 and 'vector4 = [-60,531,730]' in _as14)
+check('第2次识别后的下降高度 TRAY_2ND_VIEW_DESCEND_Z 仍 550、未改 single_yarn',
+      ActionSingle.TRAY_2ND_VIEW_DESCEND_Z == 550.0 and 'def single_yarn(' in _as14)
+check('现场实际加载的 ActionSingle.py 与 extracted/ 一致（deploy 已同步）',
+      open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read())
 
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
