@@ -2245,9 +2245,15 @@ for _hid in (26, 27, 28, 29, 30, 31):
     check('上钩 %d level: bias=+15 → 挂点距 hook_long=180mm（原165，+15mm）' % _hid,
           abs(_inf['bias'] - 15.0) < 1e-9 and abs(_inf['depth_from_long'] - 180.0) < 1e-9
           and np.allclose(_p, [180.0, 0.0, 0.0]), (_inf['bias'], _inf['depth_from_long']))
-# 下钩 26~31：仍只吃 slanting -40（不加 +15）
-_p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=31)
-check('下钩 31 slanting: bias 仍为 -40（不叠加 +15）→ 挂点距 hook_long=170mm',
+# 下钩 26~31：26~31 的 +15 现在也叠加到 slanting 上 → bias -40 + 15 = -25 → 挂点距 hook_long 170 → 185mm
+for _hid in (26, 27, 28, 29, 30, 31):
+    _p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=_hid)
+    check('下钩 %d slanting: bias -40+15=-25 → 挂点距 hook_long=185mm（多插15mm，行程215mm）' % _hid,
+          abs(_inf['bias'] + 25.0) < 1e-9 and abs(_inf['depth_from_long'] - 185.0) < 1e-9
+          and np.allclose(_p, [185.0, 0.0, 0.0]), (_inf['bias'], _inf['depth_from_long']))
+# 普通下钩 23 号（不在 26~31 表里）仍只吃公共 slanting -40
+_p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), np.array([210.0, 0.0, 0.0]), 'slanting', hook_id=23)
+check('普通下钩 23 slanting: bias 仍 -40 → 挂点距 hook_long=170mm（不受 26~31 影响）',
       abs(_inf['bias'] + 40.0) < 1e-9 and abs(_inf['depth_from_long'] - 170.0) < 1e-9, (_inf['bias'], _inf['depth_from_long']))
 # 22 号上钩仍 +10
 _p, _inf = _sa16b.hook_insert_target(np.array([0.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), np.array([195.0, 0.0, 0.0]), 'level', hook_id=22)

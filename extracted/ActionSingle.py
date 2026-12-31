@@ -82,6 +82,11 @@ HOOK_INSERT_BIAS = {
 }
 # 按实际钩号的额外插入深度(mm，正值=多插)：只作用于指定钩号，其它钩保持公共 HOOK_INSERT_BIAS 不变。
 # 2026-12-26 现场反馈 22 号上钩挂太浅纱锭掉出 → 22 号单独多插 10mm（实际直线进给 195 → 205mm）。
+# 2026-12-31 现场反馈 26~31 特殊组上纱时进得不够深（上钩纱锭挂上后掉落、下钩纱锭进入纱钩深度不够）
+# → 26~31 的 +15mm 对该钩号的 level(上钩) 与 slanting(下钩) 都叠加到公共 bias 上：
+#   上钩 26~31：公共 0 + 15 = +15 → 挂点距 hook_long 165 → 180mm（直线进给 165 → 180mm）；
+#   下钩 26~31：公共 slanting -40 + 15 = -25 → 挂点距 hook_long 170 → 185mm（直线进给 200 → 215mm）。
+#   22 号只对 level 生效（22 是上钩）；其它钩号（20/21/23/61 等）不在表里，保持公共 bias 不变。
 HOOK_INSERT_BIAS_BY_HOOK = {
     22: 10.0,
     26: 15.0,
@@ -452,10 +457,10 @@ class SingleAction(threading.Thread):
         gua_short = np.array(gua_short, dtype=float)
         bias = float(HOOK_INSERT_BIAS.get(hook_kind, 0.0))
         if hook_id is not None:
-            # HOOK_INSERT_BIAS_BY_HOOK 只对上钩(level)生效（26~31 的 +15 仅用于上钩；下钩仍只按 slanting -40）
+            # HOOK_INSERT_BIAS_BY_HOOK 按实际钩号叠加到公共 bias 上：22→+10(level)；26~31→+15
+            # （level: 0+15=+15；slanting: -40+15=-25，即下钩 26~31 多插 15mm → 挂点距 hook_long 185mm）
             _hid = int(hook_id)
-            if hook_kind == 'level' or _hid == 22:
-                bias += float(HOOK_INSERT_BIAS_BY_HOOK.get(_hid, 0.0))
+            bias += float(HOOK_INSERT_BIAS_BY_HOOK.get(_hid, 0.0))
         d = hook_short - hook_long
         axis_len = float(np.linalg.norm(d))
         if abs(bias) > 1e-9 and axis_len > 1e-6:
