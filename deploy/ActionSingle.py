@@ -150,6 +150,11 @@ PREHOOK_X_BY_HOOK = {
     28: -20.0,
     30: -20.0,
 }
+# 2026-12-31 现场：26~31 特殊组下挂钩(slanting)上纱时纱锭撞到纱钩，要求机械臂抬上去后、
+# 到挂钩前的高位点（grab1_ts1 -> recognition2_ts1 的 vector4，原 [-403.397,-124.056,944]）
+# 再往世界 X−移动 4cm（-40mm）。仅作用于 26~31 的下钩；上钩/其它钩号/QR 拍照路径不变。
+LOWER_PREHOOK_X_SHIFT = -40.0
+LOWER_PREHOOK_X_HOOKS = (26, 27, 28, 29, 30, 31)
 HOOK_INSERT_SPEED = 600         # 最终插入段直线速度 mm/s（原 1000；12.23 现场由 200 调到 600；范围 0<值<=2000）
 # ===== 下挂钩(slanting)挂纱横向补偿：世界坐标系 Y 方向偏移(mm) =====
 # 现场反馈下钩插入时纱锭不居中，需在挂下挂钩时往 Y- 偏 1cm -> slanting=-10.0；上挂钩(level)固定 0 不偏移。
@@ -2091,7 +2096,18 @@ class SingleAction(threading.Thread):
                                  if project['task']['endAddress'][0]['buffList'][0] in [2,3,4,5,6,24,23,22,21,20,42,41,40,39,38,60,59,58,57,56]:
                                       current_vector = self.grab1_ts2(vector300,euler300,grab_point,euler11,gua_long,approach_euler, gua_short,grab_euler,vector,euler,limitH1,limitH2,parameter3)
                                  else:
-                                      current_vector = self.grab1_ts1(vector300,euler300,grab_point,euler11,gua_long,approach_euler, gua_short,grab_euler,vector,euler,limitH1,limitH2,parameter3)
+                                      # 26~31 下挂钩：机械臂抬上去后、挂钩前的高位点世界 X−4cm（防纱锭撞纱钩）
+                                      prehook_x_low = 0.0
+                                      if hook_kind == 'slanting':
+                                          try:
+                                              if int(useHook[number_3]) in LOWER_PREHOOK_X_HOOKS:
+                                                  prehook_x_low = LOWER_PREHOOK_X_SHIFT
+                                          except (TypeError, ValueError):
+                                              prehook_x_low = 0.0
+                                      if abs(prehook_x_low) > 1e-9:
+                                          config.log.logger.info("下钩上行段高位点X偏移[{}]: 钩号={} 世界X偏移={:+.1f}mm -> 高位点x={:.3f}".format(
+                                              number_3, useHook[number_3], prehook_x_low, round(-403.397 + prehook_x_low, 3)))
+                                      current_vector = self.grab1_ts1(vector300,euler300,grab_point,euler11,gua_long,approach_euler, gua_short,grab_euler,vector,euler,limitH1,limitH2,parameter3,prehook_x_low)
                             derVector =np.array(((np.mat(self.RotationMatrix)).I)@(hook_long - hook_short))[0]
                             #code.saveAangle(fileName,derVector,useHook[number_3])#记录挂钩数据                        
                             self.vector1000.append(grab_point)
@@ -2923,7 +2939,7 @@ class SingleAction(threading.Thread):
         a = {"poss":poss,"vector1_1":vector1_1}
         return a
         
-    def recognition2_ts1(self,vector,euler,vector1,euler1,limitH1,limitH2,parameter3):
+    def recognition2_ts1(self,vector,euler,vector1,euler1,limitH1,limitH2,parameter3,prehook_x=0.0):
 
         hight =0
         vector2 = copy.deepcopy(vector)
@@ -2949,7 +2965,8 @@ class SingleAction(threading.Thread):
         poss += poss1[1]
         poss.append(vector3_1)
         
-        vector4 = [-403.397,-124.056,944]
+        # prehook_x：仅 26~31 下钩由调用方传 −40(世界X偏移)；其它情况默认0，保持原值 -403.397
+        vector4 = [round(-403.397 + float(prehook_x), 3),-124.056,944]
         euler4 = { 'u':5, 'v':8, 'w':-50}
         
         vector4_1 =Tmodule.Assembly(vector4,euler4)
@@ -3850,7 +3867,7 @@ class SingleAction(threading.Thread):
                 if self.getStep() == False: 
                     return  vector100_1
                     
-    def grab1_ts1 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3):
+    def grab1_ts1 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3,prehook_x=0.0):
         action = 0
         while config.moveState != True:
             if self.motion_fault is not None:
@@ -3880,7 +3897,7 @@ class SingleAction(threading.Thread):
                     vector5 = copy.deepcopy(vector2)
                     euler5 = euler2
                     poss = []
-                    current_vector =  self.recognition2_ts1(vector1,euler1,vector2,euler2,limitH1,limitH2,parameter3)
+                    current_vector =  self.recognition2_ts1(vector1,euler1,vector2,euler2,limitH1,limitH2,parameter3,prehook_x)
                     poss.append(current_vector["poss"][0])
                     vector100_1 = current_vector["vector1_1"]
                     links1 = self.setLinks.links_action4(poss,1000)

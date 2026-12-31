@@ -2121,6 +2121,63 @@ check('第2次识别后的下降高度 TRAY_2ND_VIEW_DESCEND_Z 仍 550、未改 
 check('现场实际加载的 ActionSingle.py 与 extracted/ 一致（deploy 已同步）',
       open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read())
 
+print('\n=========== X15: 26~31 下挂钩抬升后高位点（挂钩前）世界 X−4cm（防 31 号下钩撞纱钩） ===========')
+check('ActionSingle.LOWER_PREHOOK_X_SHIFT == -40.0 且 LOWER_PREHOOK_X_HOOKS == (26..31)',
+      getattr(ActionSingle, 'LOWER_PREHOOK_X_SHIFT', None) == -40.0
+      and getattr(ActionSingle, 'LOWER_PREHOOK_X_HOOKS', None) == (26, 27, 28, 29, 30, 31),
+      (getattr(ActionSingle, 'LOWER_PREHOOK_X_SHIFT', None), getattr(ActionSingle, 'LOWER_PREHOOK_X_HOOKS', None)))
+_sa15 = make_sa(ActionSingle.SingleAction)
+_vec15 = np.array([66.0, -382.0, 100.0]); _e15 = {'u': 0, 'v': 90, 'w': 0}
+_gl15 = np.array([-278.974, -155.841, 913.857]); _ge15 = {'u': 0, 'v': 12.604, 'w': -3.341}
+_K15 = (9999999, 520, 120)
+def _find_high(plist):
+    for p in plist:
+        if abs(float(p['z']) - 944.0) < 1e-6 and abs(float(p['y']) + 124.056) < 1e-6:
+            return p
+    return None
+_p15_shift = _sa15.recognition2_ts1(_vec15.copy(), _e15, _gl15.copy(), _ge15, *_K15, -40.0)['poss']
+_p15_orig = _sa15.recognition2_ts1(_vec15.copy(), _e15, _gl15.copy(), _ge15, *_K15)['poss']
+_h_shift = _find_high(_p15_shift); _h_orig = _find_high(_p15_orig)
+print('  ts1 prehook_x=-40 高位点: %s  默认(0) 高位点: %s' % (_h_shift, _h_orig))
+check('recognition2_ts1(prehook_x=-40): 高位点=(-443.397,-124.056,944,u5,v8,w-50)，即原 -403.397 世界X−40mm',
+      _h_shift is not None and abs(float(_h_shift['x']) + 443.397) < 1e-9
+      and abs(float(_h_shift['y']) + 124.056) < 1e-9 and abs(float(_h_shift['z']) - 944.0) < 1e-9
+      and int(_h_shift['u']) == 5 and int(_h_shift['v']) == 8 and int(_h_shift['w']) == -50, _h_shift)
+check('recognition2_ts1() 不传 prehook_x（默认0）高位点仍为原 (-403.397,-124.056,944)',
+      _h_orig is not None and abs(float(_h_orig['x']) + 403.397) < 1e-9
+      and abs(float(_h_orig['y']) + 124.056) < 1e-9 and abs(float(_h_orig['z']) - 944.0) < 1e-9, _h_orig)
+check('插入终点 gua_long 未被高位点偏移影响（最后一点仍为传入的 gua_long/approach_euler）',
+      abs(_p15_shift[-1]['x'] - _gl15[0]) < 1e-9 and abs(_p15_shift[-1]['y'] - _gl15[1]) < 1e-9
+      and abs(_p15_shift[-1]['z'] - _gl15[2]) < 1e-9 and _p15_shift[-1]['v'] == _ge15['v'],
+      _p15_shift[-1])
+check('ts1 点列中的 -403.397 高位点已变为 -443.397，且不再含 -403.397 的 z=944 点',
+      all(abs(float(p['x']) + 403.397) > 1e-6 or abs(float(p['z']) - 944.0) > 1e-6 for p in _p15_shift))
+# ts2（非 26~31 下钩）保持不变
+_p15_ts2 = _sa15.recognition2_ts2(_vec15.copy(), _e15, _gl15.copy(), _ge15, *_K15)['poss']
+_h_ts2 = _find_high(_p15_ts2)
+check('recognition2_ts2（非26~31下钩路径）高位点仍为 -403.397 未变',
+      _h_ts2 is not None and abs(float(_h_ts2['x']) + 403.397) < 1e-9, _h_ts2)
+# 源码：grab1_ts1 带 prehook_x 并透传 recognition2_ts1；platform_Yarn 按 slanting+钩号 26~31 传 -40
+_as15 = open(ActionSingle.__file__, encoding='utf-8').read().replace('\r\n', '\n')
+check('源码: recognition2_ts1 增加 prehook_x=0.0 且 vector4.x = round(-403.397 + float(prehook_x), 3)',
+      'def recognition2_ts1(self,vector,euler,vector1,euler1,limitH1,limitH2,parameter3,prehook_x=0.0):' in _as15
+      and 'vector4 = [round(-403.397 + float(prehook_x), 3),-124.056,944]' in _as15)
+check('源码: grab1_ts1 增加 prehook_x 并传给 recognition2_ts1',
+      'def grab1_ts1 (self,vector,euler,vector1,euler1,vector2,euler2,vector3,euler3,vector4,euler4,limitH1,limitH2,parameter3,prehook_x=0.0):' in _as15
+      and 'self.recognition2_ts1(vector1,euler1,vector2,euler2,limitH1,limitH2,parameter3,prehook_x)' in _as15)
+check('源码: platform_Yarn 仅 hook_kind==slanting 且 useHook[number_3] 在 26~31 时 prehook_x_low=-40，并传给 grab1_ts1',
+      "if hook_kind == 'slanting':" in _as15 and 'if int(useHook[number_3]) in LOWER_PREHOOK_X_HOOKS:' in _as15
+      and 'prehook_x_low = LOWER_PREHOOK_X_SHIFT' in _as15
+      and 'self.grab1_ts1(vector300,euler300,grab_point,euler11,gua_long,approach_euler, gua_short,grab_euler,vector,euler,limitH1,limitH2,parameter3,prehook_x_low)' in _as15)
+check('源码: QR_code_ts 调用 recognition2_ts1 未传 prehook_x（默认0，二维码拍照高位点不变）',
+      'current_vector = self.recognition2_ts1(vector,euler,vector1,euler1,limitH1,limitH2,parameter3)' in _as15)
+check('源码: 上钩 grab1_ts 路径与 PREHOOK_X_BY_HOOK 未受影响',
+      "prehook_x = float(PREHOOK_X_BY_HOOK.get(int(useHook[number_3]), 0.0)) if hook_kind == 'level' else 0.0" in _as15
+      and 'self.grab1_ts(vector300,euler300,grab_point,euler11,gua_long,approach_euler, gua_short,grab_euler,vector,euler,limitH1,limitH2,parameter3,prehook_x)' in _as15)
+check('ActionSingle 已同步 deploy 且部署目录仅 6 个 .py',
+      open(os.path.join(_HERE, 'deploy', 'ActionSingle.py'), 'rb').read() == open(ActionSingle.__file__, 'rb').read()
+      and len([f for f in os.listdir(os.path.join(_HERE, 'deploy')) if f.endswith('.py')]) == 6)
+
 print('\n=========== 汇总 ===========')
 fails = [n for n, ok in results if not ok]
 print('共 %d 项, 通过 %d, 失败 %d' % (len(results), len(results) - len(fails), len(fails)))
