@@ -161,6 +161,14 @@ TRAY_2ND_VIEW_DESCEND_Z = 550.0
 # 原 30；2026-12-31 现场先降5mm→25，现场反馈降太多→改降3mm→27，再改降2mm→28（2026-12-31 15:45）。
 # 仅 _tray_platform_impl 的 QSD 托盘→载台路径生效；上纱/回收/其它路径的抓取高度不受影响。
 QSD_AGV_PICK_Z = 28.0
+# 2026-12-31 现场：AGV 托盘边缘高度与中间高度不一致——抓托盘边缘两排(第1、4排)纱锭高度不变(=QSD_AGV_PICK_Z=28.0)，
+# 抓靠近托盘中间的两排(第2、3排)纱锭时抓取高度抬高 QSD_TRAY_MID_Z_RAISE(5mm，即 z=33.0)。仅 _tray_platform_impl 托盘→载台生效。
+QSD_TRAY_MID_Z_RAISE = 5.0
+# 托盘物理上为 4 排(排间距约 205mm，范围 [195,215]mm)，第 1 排全局粗 Y 在 [350,520]mm 内随 AGV 停靠位置漂移。
+# 每次全局扫描后按全部粗点 Y 拟合 4 个等距排中心（不依赖单点精确 Y，自动适应整盘偏移与视野弧形畸变/孤立点）。
+QSD_TRAY_ROW0_RANGE = (350.0, 520.0)
+QSD_TRAY_ROW_PITCH_RANGE = (195.0, 215.0)
+QSD_TRAY_ROW_FIT_TOL = 70.0
 # 上钩上行段末端过渡点（grab1_ts/recognition2_ts 的 vector6）按实际钩号追加的世界X偏移(mm)：
 # 现场2026-12-23 19:02：仅26/28/30上钩该点世界X−20；其它钩号默认0（不改变路径）。
 PREHOOK_X_BY_HOOK = {
@@ -427,6 +435,86 @@ class SingleAction(threading.Thread):
             desc.append('Y≈%.0f×%d个' % (np.mean([q[1] for q in r]), len(r)))
         config.log.logger.info('托盘取纱顺序(图像下排优先): 共%d个分为%d排 [%s]' % (len(ordered), len(rows), ', '.join(desc)))
         return ordered
+
+    def _fit_tray_row_centers(self, rough_points):
+        """由本次全局识别的粗略点列表拟合托盘 4 个等距物理排的 Y 中心 [c1,c2,c3,c4]（从小到大）。
+        托盘固定 4 排（排间距约 205mm），但每批 AGV 停靠会有 ±几十mm 的整体偏移，且同一排内点有视野畸变散差/少量孤立点。
+        在 y0∈QSD_TRAY_ROW0_RANGE、排距 d∈QSD_TRAY_ROW_PITCH_RANGE 内做网格搜索取贴合点数最多的 (y0, d)。
+        有效点不足 2 个时返回 None（调用方保守保持边缘排默认高度）。"""
+        ys = []
+        for p in (rough_points or []):
+            try:
+                v = float(p[1])
+            except Exception:
+                continue
+            if v == v and abs(v) < 1e6:
+                ys.append(v)
+        if len(ys) < 2:
+            return None
+        y0_lo, y0_hi = QSD_TRAY_ROW0_RANGE
+        d_lo, d_hi = QSD_TRAY_ROW_PITCH_RANGE
+        tol = float(QSD_TRAY_ROW_FIT_TOL)
+        best_cs = None
+        best_score = -1e18
+        n_y0 = int(round((y0_hi - y0_lo) / 2.0)) + 1
+        n_d = int(round(d_hi - d_lo)) + 1
+        for i in range(n_y0):
+            y0 = y0_lo + i * 2.0
+            for j in range(n_d):
+                d = d_lo + j * 1.0
+                c0 = y0; c1 = y0 + d; c2 = y0 + 2.0 * d; c3 = y0 + 3.0 * d
+                score = 0.0
+                h0 = h1 = h2 = h3 = 0
+                for y in ys:
+                    dd0 = abs(y - c0)
+                    dd1 = abs(y - c1)
+                    dd2 = abs(y - c2)
+                    dd3 = abs(y - c3)
+                    md = dd0
+                    k = 0
+                    if dd1 < md:
+                        md = dd1; k = 1
+                    if dd2 < md:
+                        md = dd2; k = 2
+                    if dd3 < md:
+                        md = dd3; k = 3
+                    if md <= tol:
+                        score += 1.0 - 0.5 * (md / tol)
+                        if k == 0:
+                            h0 += 1
+                        elif k == 1:
+                            h1 += 1
+                        elif k == 2:
+                            h2 += 1
+                        else:
+                            h3 += 1
+                for h in (h0, h1, h2, h3):
+                    if h >= 2:
+                        score += 2.0
+                    elif h == 1:
+                        score += 0.2
+                score -= abs(d - 205.0) * 0.001
+                if score > best_score + 1e-9:
+                    best_score = score
+                    best_cs = [c0, c1, c2, c3]
+        return best_cs
+
+    def _tray_pick_z_for_point(self, rough_y, row_centers):
+        """返回 (抓取法兰高度Z, 物理排号1..4；无法判定时排号为-1)。
+        第 1、4 排（托盘边缘两排）高度不变 = QSD_AGV_PICK_Z(28.0)；
+        第 2、3 排（靠近托盘中间）高度抬高 QSD_TRAY_MID_Z_RAISE(5mm) = 33.0。
+        无法拟合排中心时保守返回 QSD_AGV_PICK_Z（与原逻辑一致，保证不抓低）。"""
+        if not row_centers or len(row_centers) < 4:
+            return float(QSD_AGV_PICK_Z), -1
+        try:
+            ry = float(rough_y)
+        except Exception:
+            return float(QSD_AGV_PICK_Z), -1
+        dists = [abs(ry - float(c)) for c in row_centers[:4]]
+        k = min(range(4), key=lambda i: dists[i])
+        if k in (1, 2):
+            return float(QSD_AGV_PICK_Z + QSD_TRAY_MID_Z_RAISE), k + 1
+        return float(QSD_AGV_PICK_Z), k + 1
 
     def get_real_point(self, ident_point, visual_coordinate, euler):
         """按物体y自动选组: 先用默认组估y, 再按 y/w 重算一次(两组差几mm, 一次即收敛)"""
@@ -1055,6 +1143,7 @@ class SingleAction(threading.Thread):
                     locations = []
                     grab_vissss_21s = []
                     grab_vissss_20 = []
+                    tray_row_centers = None   # 全局识别后拟合出的托盘 4 个物理排 Y 中心（用于区分边缘两排/中间两排）
                     number_2 = 0
                     grabs = []
                     twice_euler = []
@@ -1152,6 +1241,11 @@ class SingleAction(threading.Thread):
                     else :
                         grab_vissss_21s = self.cal.GetOneList(grab_vissss_20,50)
                         grab_vissss_21s = self._sort_tray_grabs_bottom_first(grab_vissss_21s)   # 图像下排→中排→上排优先
+                        # 拟合 4 个物理排中心（用于后续逐颗判定属于边缘两排还是中间两排）
+                        tray_row_centers = self._fit_tray_row_centers(grab_vissss_21s)
+                        config.log.logger.info("托盘4排中心拟合: 共%d个粗点 -> 排中心Y={} (边缘排=第1/4排 z={}, 中间排=第2/3排 z={})".format(
+                            len(grab_vissss_21s), [round(c, 1) for c in tray_row_centers] if tray_row_centers else None,
+                            QSD_AGV_PICK_Z, QSD_AGV_PICK_Z + QSD_TRAY_MID_Z_RAISE))
                         config.log.logger.info("放纱坐标2020"+":"+str(len(grab_vissss_20))+":"+str(grab_vissss_20))
                         config.log.logger.info("放纱坐标2021"+":"+str(len(grab_vissss_21s))+":"+str(grab_vissss_21s))
                         for i in range(len(grab_vissss_21s)):
@@ -1291,9 +1385,17 @@ class SingleAction(threading.Thread):
                     get_real = self.get_real_point(twice_point, get_vis, twice_euler[0])
                     # 夹爪偏移按 y/w 选组, 不再按 w 临时改写
                     get_point = self.get_pinch_point(get_real, twice_euler10[0])
-                    # 取纱高度: 夹爪偏移z改为154后, 若用计算值会比原标定低约34mm, 故仍固定为21
-                    # 2026-12-31 现场：AMR 从 AGV 托盘取纱锭的固定高度先降 5mm(→25)，现场反馈太多 → 降 3mm(→27) → 最终改降 2mm（30→28，仅 QSD 托盘→载台取纱生效）
-                    get_point[2] = QSD_AGV_PICK_Z
+                    # 取纱高度：托盘边缘两排（第1、4排）保持 QSD_AGV_PICK_Z(28.0) 不变；靠近托盘中间的两排（第2、3排）抬高 5mm(→33.0)。
+                    # grabs 只在头部 pop/remove，当前抓放的就是 grabs[0]（与上方生成 twice_point 的 grabs[0] 一致），取其全局粗 Y 判排。
+                    _rough_y_pick = float(grabs[0][1]) if len(grabs) > 0 else float(get_real[1])
+                    _pick_z, _row_no = self._tray_pick_z_for_point(_rough_y_pick, tray_row_centers)
+                    get_point[2] = _pick_z
+                    config.log.logger.info(
+                        "AGV托盘取纱高度判定: 粗Y=%.1f 排中心={} -> {} 抓取高度Z={:.1f}".format(
+                            _rough_y_pick, [round(c, 1) for c in tray_row_centers] if tray_row_centers else None,
+                            ('第%d排(中间排,抬高%.0fmm)' % (_row_no, QSD_TRAY_MID_Z_RAISE)) if _row_no in (2, 3)
+                            else (('第%d排(边缘排,不变)' % _row_no) if _row_no in (1, 4) else '未分排(默认不变)'),
+                            get_point[2]))
                     #get_point[2] = 145
                     
                     location_put5 = locations.pop(0)   # 取出并前移, 保证每次用不同放置位
